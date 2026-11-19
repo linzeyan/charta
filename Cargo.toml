@@ -5,7 +5,6 @@ edition = "2024"
 description = "Interactive charts for the full Data Viz Catalogue, rendered to SVG/HTML or native GUIs"
 repository = "https://github.com/linzeyan/charta"
 license = "Apache-2.0"
-publish = false
 # The Go module shares this repo root; keep its files out of the crate.
 include = ["src/**", "assets/**", "geo/world/*.txt", "LICENSE", "README.md"]
 

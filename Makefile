@@ -13,6 +13,11 @@ OUT     := build
 export CARGO_PROFILE_RELEASE_LTO           ?= false
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 16
 
+# Lint with the toolchain CI's lint job pins, read from the workflow so the local gate cannot
+# drift from it (rustup's default may be older and miss new lints). The lint job's pin must
+# be the workflow's first `rust-toolchain@1.x`.
+LINT_RUST := $(shell sed -n 's|.*dtolnay/rust-toolchain@\(1\.[0-9]*\).*|\1|p' .github/workflows/ci.yml 2>/dev/null | head -1)
+
 .DEFAULT_GOAL := help
 .PHONY: help setup build wasm site test test-conformance test-web lint fmt check gallery run-egui run-slint run-gio run-fyne run-mygo clean
 
@@ -58,8 +63,9 @@ test-web: wasm ## Zoom charts in headless Chrome through zoom.js
 	$(SHELL) scripts/web-zoom.sh </dev/null
 
 lint: ## Same lint and format checks as CI
-	cargo fmt --all --check
-	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	@test -n "$(LINT_RUST)" || { echo "no dtolnay/rust-toolchain@1.x pin in .github/workflows/ci.yml" >&2; exit 2; }
+	cargo +$(LINT_RUST) fmt --all --check
+	cargo +$(LINT_RUST) clippy --workspace --all-targets --all-features -- -D warnings
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
 	go vet ./...
 
