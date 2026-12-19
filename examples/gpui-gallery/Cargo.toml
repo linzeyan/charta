@@ -30,3 +30,7 @@ gpui_platform_apple = { version = "0.3.0", default-features = false, features = 
 
 [target.'cfg(not(target_os = "macos"))'.dev-dependencies]
 gpui_renderer_wgpu = { version = "0.3.0", features = ["test-support"] }
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+gpui_renderer_d3d11 = { version = "0.3.0", features = ["test-support"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

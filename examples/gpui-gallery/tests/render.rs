@@ -45,10 +45,78 @@ fn renderer() -> anyhow::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>>
     return Ok(Some(Box::new(
         gpui_platform_macos::metal_renderer::MetalHeadlessRenderer::new()?,
     )));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     return Ok(Some(Box::new(
         gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?,
     )));
+    #[cfg(target_os = "windows")]
+    return Ok(Some(Box::new(d3d11::Headless::new()?)));
+}
+
+#[cfg(target_os = "windows")]
+mod d3d11 {
+    use std::sync::Arc;
+
+    use gpui::{
+        DevicePixels, PlatformAtlas, PlatformHeadlessRenderer, Scene, Size,
+        WindowBackgroundAppearance,
+    };
+    use gpui_renderer_d3d11::{D3D11Renderer, D3D11Session, FontRenderingParams};
+    use image::RgbaImage;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP};
+    use windows::core::w;
+
+    pub struct Headless(D3D11Renderer);
+
+    impl Headless {
+        pub fn new() -> anyhow::Result<Self> {
+            let window = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!("charta"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1,
+                    1,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?
+            };
+            let fonts = FontRenderingParams {
+                gamma_ratios: gpui::get_gamma_correction_ratios(1.8),
+                grayscale_enhanced_contrast: 1.0,
+                subpixel_enhanced_contrast: 0.5,
+                is_bgr: false,
+            };
+            Ok(Headless(
+                D3D11Session::new(true)?.create_renderer(window, fonts)?,
+            ))
+        }
+    }
+
+    impl PlatformHeadlessRenderer for Headless {
+        fn render_scene_to_image(
+            &mut self,
+            scene: &Scene,
+            size: Size<DevicePixels>,
+        ) -> anyhow::Result<RgbaImage> {
+            self.0.resize(size);
+            self.0
+                .render_to_image(scene, WindowBackgroundAppearance::Opaque)
+        }
+
+        fn render_scene(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<()> {
+            self.render_scene_to_image(scene, size).map(|_| ())
+        }
+
+        fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+            self.0.sprite_atlas()
+        }
+    }
 }
 
 impl Harness {
