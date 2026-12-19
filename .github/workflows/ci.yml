@@ -28,11 +28,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # Pinned: every Rust release brings new lints, which -D warnings turns into failures
-      # unrelated to the change under review. Bump it on purpose, together with the fixes the
-      # newer clippy asks for.
-      - uses: dtolnay/rust-toolchain@1.97
+      - id: pin
+        run: echo "v=$(sed -n 's/^LINT_RUST *:= *//p' Makefile)" >>"$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ steps.pin.outputs.v }}
           components: rustfmt, clippy
       - uses: actions/setup-go@v7
         with:
