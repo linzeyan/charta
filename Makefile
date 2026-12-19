@@ -22,9 +22,8 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-setup: ## Install the pinned tools (mise.toml: wasm-bindgen, wasm-opt) and the wasm target
+setup: ## Install the pinned tools (mise.toml: Rust with the wasm target, wasm-bindgen, wasm-opt)
 	mise install
-	rustup target add wasm32-unknown-unknown
 
 build: ## Dev build (Rust workspace and Go packages)
 	cargo build --workspace --all-features
