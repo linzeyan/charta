@@ -18,9 +18,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# The three jobs together are `make check`. The native backends' tests run
-# here too, not skipped: the runners have no GPU, so scripts/linux-deps.sh
-# installs Mesa's software drivers for them to render on.
+# lint, test and web together are `make check`; windows runs clippy and
+# `make.ps1 test` there. The native backends' tests run here too, not skipped:
+# the runners have no GPU, so scripts/linux-deps.sh installs Mesa's software
+# drivers for them to render on.
 jobs:
   lint:
     name: rustfmt, clippy, gofmt and go vet
@@ -65,6 +66,36 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-output
+          path: build/
+          if-no-files-found: ignore
+
+  windows:
+    name: clippy and tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - id: pin
+        shell: bash
+        run: echo "v=$(sed -n 's/^LINT_RUST *:= *//p' Makefile)" >>"$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pin.outputs.v }}
+          components: clippy
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo +${{ steps.pin.outputs.v }} clippy --workspace --all-targets --all-features -- -D warnings
+      - run: ./make.ps1 test
+      - name: Upload test output
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output-windows
           path: build/
           if-no-files-found: ignore
 
