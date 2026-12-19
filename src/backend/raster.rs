@@ -19,7 +19,7 @@ use tiny_skia::{
 };
 use ttf_parser::{Face, GlyphId, OutlineBuilder};
 
-use super::system_fonts::system;
+use super::system_fonts::{Glyph, system};
 use crate::Chart;
 use crate::base::text::{TextMeasure, Weight};
 use crate::base::theme::{Color, resolve};
@@ -400,20 +400,11 @@ impl TextMeasure for SystemMeasure {
     }
 }
 
-/// Glyphs of the system fonts ([`system`]), drawn the way Slint itself
-/// draws text, cached per character and per outline.
+/// Outlines of the system fonts' glyphs ([`system`]), drawn the way Slint
+/// itself draws text, cached per glyph.
 #[derive(Default)]
 struct Fonts {
-    glyphs: Mutex<HashMap<(char, bool), Option<Glyph>>>,
     outlines: Mutex<HashMap<(ID, u16), Option<Path>>>,
-}
-
-#[derive(Clone, Copy)]
-struct Glyph {
-    face: ID,
-    id: u16,
-    /// Advance in ems.
-    advance: f64,
 }
 
 fn fonts() -> &'static Fonts {
@@ -422,34 +413,6 @@ fn fonts() -> &'static Fonts {
 }
 
 impl Fonts {
-    fn glyph(&self, c: char, weight: Weight) -> Option<Glyph> {
-        let key = (c, weight == Weight::Semibold);
-        if let Some(g) = self.glyphs.lock().unwrap().get(&key) {
-            return *g;
-        }
-        let g = system()
-            .candidates(weight)
-            .find_map(|face| self.lookup(face, c));
-        self.glyphs.lock().unwrap().insert(key, g);
-        g
-    }
-
-    fn lookup(&self, face: ID, c: char) -> Option<Glyph> {
-        system()
-            .db
-            .with_face_data(face, |data, i| {
-                let f = Face::parse(data, i).ok()?;
-                let id = f.glyph_index(c)?;
-                let advance = f.glyph_hor_advance(id)? as f64 / f.units_per_em() as f64;
-                Some(Glyph {
-                    face,
-                    id: id.0,
-                    advance,
-                })
-            })
-            .flatten()
-    }
-
     /// The glyph outline in ems, y down, origin on the baseline.
     fn outline(&self, g: Glyph) -> Option<Path> {
         let key = (g.face, g.id);
@@ -509,11 +472,10 @@ struct Run {
 
 impl Run {
     fn new(text: &str, size: f64, weight: Weight) -> Self {
-        let fonts = fonts();
         let mut pen = 0.0;
         let mut glyphs = Vec::new();
         for c in text.chars() {
-            match fonts.glyph(c, weight) {
+            match system().glyph(c, weight) {
                 Some(g) => {
                     glyphs.push((g, pen));
                     pen += g.advance * size;
