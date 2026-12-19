@@ -1,4 +1,5 @@
 [tools]
+rust = { version = "1.100", components = "rustfmt,clippy", targets = "wasm32-unknown-unknown" }
 # Must match the wasm-bindgen crate in Cargo.lock: the CLI refuses a .wasm
 # built against another version.
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"

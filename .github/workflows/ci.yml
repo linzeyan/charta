@@ -51,7 +51,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -82,7 +84,9 @@ jobs:
         with:
           toolchain: ${{ steps.pin.outputs.v }}
           components: clippy
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -105,9 +109,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      # Rust with the wasm target, wasm-bindgen (pinned in mise.toml to the crate's version)
+      # and wasm-opt. Chrome and python3 come with the runner image.
+      - uses: jdx/mise-action@v5
       # The fixtures are rendered by the Go port.
       - uses: actions/setup-go@v7
         with:
@@ -115,9 +119,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # wasm-bindgen (pinned in mise.toml to the crate's version) and wasm-opt. Chrome and
-      # python3 come with the runner image.
-      - uses: jdx/mise-action@v5
       # site checks the Pages gallery's zoom specs against the wasm build.
       - run: make test-web site
       - name: Upload the page and Chrome's log
