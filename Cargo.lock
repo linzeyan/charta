@@ -1177,8 +1177,10 @@ dependencies = [
  "gpui_platform_linux",
  "gpui_platform_macos",
  "gpui_platform_windows",
+ "gpui_renderer_d3d11",
  "gpui_renderer_wgpu",
  "image",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3226,6 +3228,7 @@ dependencies = [
  "find-msvc-tools",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
