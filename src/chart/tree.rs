@@ -212,8 +212,8 @@ fn tree_diagram(
             top + (bottom - top) * breadth[i],
         )
     };
-    for i in 1..t.len() {
-        let (p, c) = (pos(t.parent[i].expect("non-root")), pos(i));
+    for (i, parent) in t.parent.iter().enumerate().skip(1) {
+        let (p, c) = (pos(parent.expect("non-root")), pos(i));
         let mx = (p.0 + c.0) / 2.0;
         marks.push(
             Mark::new(Shape::Path {
@@ -310,8 +310,8 @@ fn brainstorm(
         let (a, r) = polar(i);
         at(cx, cy, r, a)
     };
-    for i in 1..t.len() {
-        let p = t.parent[i].expect("non-root");
+    for (i, parent) in t.parent.iter().enumerate().skip(1) {
+        let p = parent.expect("non-root");
         let ((a0, r0), (a1, r1)) = (polar(p), polar(i));
         let mid = (r0 + r1) / 2.0;
         let (x0, y0) = pos(p);

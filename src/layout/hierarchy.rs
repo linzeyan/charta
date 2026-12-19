@@ -83,7 +83,7 @@ impl Tree {
 }
 
 /// The golden ratio d3 targets for treemap cell aspect ratios.
-const PHI: f64 = 1.618_033_988_749_895;
+const PHI: f64 = std::f64::consts::GOLDEN_RATIO;
 
 /// Squarified treemap of one level: rectangles `(x0, y0, x1, y1)` for
 /// `values` (in order; zeros get empty rectangles) tiling the given one.
@@ -518,8 +518,8 @@ pub(crate) fn tidy(tree: &Tree, separation: impl Fn(bool, usize) -> f64) -> Vec<
         }
     };
     let mut index = vec![0usize; n];
-    for v in 0..n {
-        for (k, &c) in tree.children[v].iter().enumerate() {
+    for kids in &tree.children[..n] {
+        for (k, &c) in kids.iter().enumerate() {
             index[c] = k;
         }
     }
@@ -846,8 +846,7 @@ mod tests {
                 continue;
             }
             assert!(unit > 0.0);
-            for p in 0..n {
-                let kids = &t.children[p];
+            for (p, kids) in t.children[..n].iter().enumerate() {
                 let Some(&last) = kids.last().filter(|_| kids.len() > 1) else {
                     continue;
                 };
