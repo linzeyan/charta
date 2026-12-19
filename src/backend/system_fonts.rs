@@ -5,7 +5,8 @@
 //! installed face that has the glyph, so CJK labels render instead of
 //! showing boxes.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 use fontdb::{Database, Family, ID, Query};
 use ttf_parser::Face;
@@ -17,8 +18,19 @@ pub(crate) struct SystemFonts {
     primary: [Option<ID>; 2],
     /// Cap height of the regular face, in ems: places Top and Middle
     /// baselines. egui places them from its own metrics.
-    #[cfg_attr(not(feature = "png"), allow(dead_code))]
+    #[cfg_attr(not(any(feature = "png", feature = "gpui")), allow(dead_code))]
     pub cap: f64,
+    glyphs: Mutex<HashMap<(char, bool), Option<Glyph>>>,
+}
+
+/// A character's glyph in the face that has it.
+#[cfg_attr(not(any(feature = "png", feature = "gpui")), allow(dead_code))]
+#[derive(Clone, Copy)]
+pub(crate) struct Glyph {
+    pub face: ID,
+    pub id: u16,
+    /// Advance in ems.
+    pub advance: f64,
 }
 
 /// Families tried for text, in order: the Go port's list. Named rather than
@@ -72,7 +84,12 @@ pub(crate) fn system() -> &'static SystemFonts {
             })
             .flatten()
             .unwrap_or(CAP_HEIGHT);
-        SystemFonts { db, primary, cap }
+        SystemFonts {
+            db,
+            primary,
+            cap,
+            glyphs: Mutex::default(),
+        }
     })
 }
 
@@ -99,6 +116,7 @@ impl SystemFonts {
     }
 
     /// The first candidate face with a glyph for `c`.
+    #[cfg_attr(not(feature = "egui"), allow(dead_code))]
     pub fn face_for(&self, c: char, weight: Weight) -> Option<ID> {
         self.candidates(weight).find(|&id| {
             self.db
@@ -107,5 +125,30 @@ impl SystemFonts {
                 })
                 .unwrap_or(false)
         })
+    }
+
+    /// The glyph for `c` in the first candidate face that has it, cached.
+    #[cfg_attr(not(any(feature = "png", feature = "gpui")), allow(dead_code))]
+    pub fn glyph(&self, c: char, weight: Weight) -> Option<Glyph> {
+        let key = (c, weight == Weight::Semibold);
+        if let Some(g) = self.glyphs.lock().unwrap().get(&key) {
+            return *g;
+        }
+        let g = self.candidates(weight).find_map(|face| {
+            self.db
+                .with_face_data(face, |data, i| {
+                    let f = Face::parse(data, i).ok()?;
+                    let id = f.glyph_index(c)?;
+                    let advance = f.glyph_hor_advance(id)? as f64 / f.units_per_em() as f64;
+                    Some(Glyph {
+                        face,
+                        id: id.0,
+                        advance,
+                    })
+                })
+                .flatten()
+        });
+        self.glyphs.lock().unwrap().insert(key, g);
+        g
     }
 }

@@ -16,7 +16,7 @@ export CARGO_PROFILE_RELEASE_CODEGEN_UNITS ?= 16
 LINT_RUST := 1.100
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build wasm site test test-conformance test-web lint fmt check gallery run-egui run-slint run-gio run-fyne run-mygo clean
+.PHONY: help setup build wasm site test test-conformance test-web lint fmt check gallery run-egui run-gpui run-slint run-gio run-fyne run-mygo clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -77,6 +77,9 @@ gallery: ## Diff Rust/Go scenes on docs/conformance; write docs/gallery/index.ht
 
 run-egui: ## Open the egui gallery
 	cargo run -p charta-egui-gallery
+
+run-gpui: ## Open the gpui gallery (follows the system light/dark setting; arrow keys pick charts)
+	cargo run -p charta-gpui-gallery
 
 run-slint: ## Open the Slint gallery (GPL-3.0 app: Slint's license)
 	cargo run -p charta-slint-gallery

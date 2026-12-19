@@ -2,8 +2,9 @@
 //!
 //! Every chart builds a backend-agnostic [`scene::Scene`]; backends turn it
 //! into HTML/SVG ([`backend::html`]) or paint it into a GUI toolkit
-//! ([`backend::egui`], behind the `egui` feature). The Go module in this
-//! repository is a line-for-line port and must produce identical scenes.
+//! ([`backend::egui`] and [`backend::gpui`], behind the `egui` and `gpui`
+//! features). The Go module in this repository is a line-for-line port and
+//! must produce identical scenes.
 //!
 //! ```
 //! use charta::{BarChart, Chart, Options};

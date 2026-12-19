@@ -11,7 +11,7 @@ toggles and zoom work on the page.
   the same scene in both, bit for bit.
 - **Web and native GUI.** Charts render to HTML or SVG with a small embedded
   runtime for tooltips, hover highlight and legend toggles — usable in
-  browsers, Tauri and Wails. Native backends draw into egui and Slint (Rust)
+  browsers, Tauri and Wails. Native backends draw into egui, gpui and Slint (Rust)
   or Gio, Fyne and MyGo (Go), with the same interactions.
 - **Zoom.** Category, time and numeric axes zoom by wheel, drag, shift-drag
   brush and double click, in every native backend and — through a small
@@ -65,15 +65,22 @@ conformance tests feed them.
 | HTML / SVG | built in | built in |
 | PNG | feature `png` | package `png` |
 | egui | feature `egui` | |
+| gpui | feature `gpui` (Rust 1.100+) | |
 | Slint | feature `slint` (see License) | |
 | Gio | | package `gio` |
 | Fyne | | package `fyne` |
 | MyGo | | package `mygo` |
 | World basemap for maps | feature `geo-world` | package `geo/world` |
 
-PNG, Slint, egui and MyGo chart text and Fyne's missing glyphs use the
+PNG, Slint, egui, gpui and MyGo chart text and Fyne's missing glyphs use the
 system fonts: charta embeds none. Gio and Fyne need cgo, as those toolkits
 do; the core, HTML, PNG and MyGo do not.
+
+A gpui app picks its platform crate. On macOS enable `gpui_platform_macos`'s
+`font-kit` feature — without it gpui draws no text — and, unless the Metal
+Toolchain is installed (`xcodebuild -downloadComponent MetalToolchain`),
+`runtime_shaders`. `examples/gpui-gallery/Cargo.toml` shows the setup for
+macOS, Linux and Windows.
 
 ### Zoom in the browser
 
@@ -103,7 +110,7 @@ make setup      # pinned tools from mise.toml, and the wasm32 target
 make check      # what CI runs: lint, tests, Rust/Go conformance, browser zoom, site
 make site       # the GitHub Pages gallery, into build/site
 make gallery    # Rust/Go scene conformance + side-by-side HTML gallery
-make run-egui   # native galleries: run-egui, run-slint, run-gio, run-fyne, run-mygo
+make run-egui   # native galleries: run-egui, run-gpui, run-slint, run-gio, run-fyne, run-mygo
 ```
 
 The native backends' tests render headless. On Linux without a GPU they run

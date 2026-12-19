@@ -57,7 +57,7 @@ jobs:
           go get github.com/linzeyan/charta@$tag
           \`\`\`
 
-          **Rust**: the crate is not on crates.io; depend on the tag, adding the features you need (\`egui\`, \`slint\`, \`png\`, \`serde\`, \`geo-world\`):
+          **Rust**: the crate is not on crates.io; depend on the tag, adding the features you need (\`egui\`, \`gpui\`, \`slint\`, \`png\`, \`serde\`, \`geo-world\`):
 
           \`\`\`toml
           charta = { git = "https://github.com/linzeyan/charta", tag = "$tag" }
