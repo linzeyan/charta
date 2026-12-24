@@ -68,15 +68,15 @@ type routeGraph struct {
 }
 
 func routes(places []Location, links []Link, directed bool) (*routeGraph, error) {
+	index := make(map[string]int, len(places))
 	for i, p := range places {
 		if err := checkLonLat(fmt.Sprintf("%q", p.Name), p.Lon, p.Lat); err != nil {
 			return nil, err
 		}
-		for _, o := range places[:i] {
-			if o.Name == p.Name {
-				return nil, invalid("place %q is listed twice", p.Name)
-			}
+		if _, ok := index[p.Name]; ok {
+			return nil, invalid("place %q is listed twice", p.Name)
 		}
+		index[p.Name] = i
 	}
 	g, err := graph(links, directed)
 	if err != nil {
@@ -84,14 +84,15 @@ func routes(places []Location, links []Link, directed bool) (*routeGraph, error)
 	}
 	at := make([]geo.Position, 0, len(places))
 	for _, name := range g.names {
-		i := slices.IndexFunc(places, func(p Location) bool { return p.Name == name })
-		if i < 0 {
+		i, ok := index[name]
+		if !ok {
 			return nil, invalid("a link names %q, which is not a place", name)
 		}
 		at = append(at, geo.Position{places[i].Lon, places[i].Lat})
+		delete(index, name)
 	}
 	for _, p := range places {
-		if !slices.Contains(g.names, p.Name) {
+		if _, left := index[p.Name]; left {
 			g.names = append(g.names, p.Name)
 			at = append(at, geo.Position{p.Lon, p.Lat})
 		}
@@ -103,6 +104,7 @@ func routes(places []Location, links []Link, directed bool) (*routeGraph, error)
 // there are few.
 func drawPlaces(marks *[]scene.Mark, m base.TextMeasure, r *routeGraph, xy []scene.Point, width float64) {
 	g := r.g
+	links := g.links()
 	for i, name := range g.names {
 		c := xy[i]
 		*marks = append(*marks, scene.Mark{
@@ -113,7 +115,7 @@ func drawPlaces(marks *[]scene.Mark, m base.TextMeasure, r *routeGraph, xy []sce
 			Hit: &scene.Hit{
 				Key:   fmt.Sprintf("place-%d", i),
 				Label: name,
-				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(g.links(i))}},
+				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(links[i])}},
 				Area:  &scene.Rect{X: c.X - minTarget/2, Y: c.Y - minTarget/2, W: minTarget, H: minTarget},
 			},
 		})
@@ -129,7 +131,7 @@ func drawPlaces(marks *[]scene.Mark, m base.TextMeasure, r *routeGraph, xy []sce
 	for i := range order {
 		order[i] = i
 	}
-	sort.SliceStable(order, func(a, b int) bool { return g.links(order[a]) > g.links(order[b]) })
+	sort.SliceStable(order, func(a, b int) bool { return links[order[a]] > links[order[b]] })
 	dots := make([]scene.Rect, len(xy))
 	for i, c := range xy {
 		dots[i] = scene.Rect{X: c.X - dotRadius, Y: c.Y - dotRadius, W: 2 * dotRadius, H: 2 * dotRadius}

@@ -240,7 +240,7 @@ fn non_ribbon(
     let r = r.max(DOT_RADIUS + 1.0);
     let angle = |i: usize| i as f64 * TAU / n as f64;
     let series = |i: usize| g.colored().then(|| g.names[i].clone());
-    let strength = g.strength();
+    let (strength, links) = (g.strength(), g.links());
     let max = g.edges.iter().map(|e| e.2).fold(0.0, f64::max);
 
     for (k, &(a, b, v)) in g.edges.iter().enumerate() {
@@ -262,7 +262,6 @@ fn non_ribbon(
     for (i, name) in g.names.iter().enumerate() {
         let a = angle(i);
         let (x, y) = at(cx, cy, r, a);
-        let links = g.edges.iter().filter(|e| e.0 == i || e.1 == i).count();
         let mut m = Mark::new(Shape::Circle {
             cx: x,
             cy: y,
@@ -279,7 +278,7 @@ fn non_ribbon(
             .rows(vec![TipRow {
                 color: None,
                 name: "links".into(),
-                value: links.to_string(),
+                value: links[i].to_string(),
             }]),
         );
         if let Some(s) = series(i) {

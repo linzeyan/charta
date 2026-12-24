@@ -59,3 +59,12 @@ func TestAnUnknownIDIsAnErrorNotASilentGap(t *testing.T) {
 	}
 	rejects(t, ChoroplethChart{Features: tiles(), Values: []Region{{"T0", 1}, {"T0", 2}}})
 }
+
+func TestRegionsSharingAnIDPutTheValueOnTheFirst(t *testing.T) {
+	f := tiles()
+	f[2].ID = "T0"
+	s := build(t, ChoroplethChart{Features: f, Values: []Region{{"T0", 5}}})
+	if a, b := regionNamed(t, s, "Tile 0"), regionNamed(t, s, "Tile 2"); a.Hit.Value != "5" || b.Hit.Value != "no data" {
+		t.Fatalf("first %q, second %q", a.Hit.Value, b.Hit.Value)
+	}
+}

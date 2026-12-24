@@ -406,22 +406,22 @@ impl Scene {
             return Emphasis::Normal;
         }
         match (&self.marks[h].series, &m.series) {
-            (Some(focus), Some(own)) if focus != own && self.series_count() > 1 => Emphasis::Dim,
+            (Some(focus), Some(own))
+                if focus != own && (!is_legend(&self.marks[h]) || self.has_other_series(own)) =>
+            {
+                Emphasis::Dim
+            }
             _ => Emphasis::Normal,
         }
     }
 
-    /// Distinct series among the plot's marks (legend entries excluded).
-    fn series_count(&self) -> usize {
-        let mut names: Vec<&str> = self
-            .marks
-            .iter()
-            .filter(|m| m.hit.as_ref().map(|h| h.kind) != Some(HitKind::Legend))
-            .filter_map(|m| m.series.as_deref())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names.len()
+    /// Whether the plot (legend entries excluded) has a mark of a series other
+    /// than `own`. It looks from both ends inward: series are drawn one after
+    /// another, so one of the two ends is nearly always another series.
+    fn has_other_series(&self, own: &str) -> bool {
+        let other = |m: &Mark| m.series.as_deref().is_some_and(|s| s != own) && !is_legend(m);
+        let n = self.marks.len();
+        (0..n.div_ceil(2)).any(|i| other(&self.marks[i]) || other(&self.marks[n - 1 - i]))
     }
 
     /// Deterministic JSON, one mark per line, used to check that the Rust
@@ -442,6 +442,10 @@ impl Scene {
         s.push_str("\n]}\n");
         s
     }
+}
+
+fn is_legend(m: &Mark) -> bool {
+    m.hit.as_ref().is_some_and(|h| h.kind == HitKind::Legend)
 }
 
 fn is_hidden(m: &Mark, hidden: &[String]) -> bool {
@@ -472,6 +476,9 @@ impl Shape {
                 ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() <= r + stroke_width / 2.0
             }
             Shape::Path { ops } => {
+                if !around(ops, x, y, tolerance) {
+                    return false;
+                }
                 let subs = flatten(ops);
                 let near = |s: &Vec<(f64, f64)>| {
                     s.windows(2).any(|w| {
@@ -487,6 +494,29 @@ impl Shape {
             Shape::Text { .. } => false,
         }
     }
+}
+
+/// Whether (`x`, `y`) is within `margin` of the box around the path's points;
+/// a curve never leaves the box of its control points.
+fn around(ops: &[PathOp], x: f64, y: f64, margin: f64) -> bool {
+    let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
+    let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut add = |x: f64, y: f64| {
+        (x0, y0) = (x0.min(x), y0.min(y));
+        (x1, y1) = (x1.max(x), y1.max(y));
+    };
+    for op in ops {
+        match *op {
+            PathOp::Move(x, y) | PathOp::Line(x, y) => add(x, y),
+            PathOp::Cubic(x1, y1, x2, y2, x, y) => {
+                add(x1, y1);
+                add(x2, y2);
+                add(x, y);
+            }
+            PathOp::Close => {}
+        }
+    }
+    x >= x0 - margin && x <= x1 + margin && y >= y0 - margin && y <= y1 + margin
 }
 
 /// Nonzero winding number of (`x`, `y`) against the subpaths, each closed
@@ -912,5 +942,98 @@ mod tests {
             "{}",
             s.dump()
         );
+    }
+
+    #[test]
+    fn dimming_follows_how_many_series_the_plot_has() {
+        // Every scene of up to four marks from two series, no series and
+        // legend entries: marks dim only when the plot itself, legend aside,
+        // shows more than one series.
+        let legend = |s: &str| {
+            Mark::new(rect(0.0, 10.0))
+                .series(s)
+                .hit(Hit::new("leg", s, "").kind(HitKind::Legend))
+        };
+        let kinds = [
+            bar(0.0, "a").series("A"),
+            bar(0.0, "b").series("B"),
+            bar(0.0, "n"),
+            legend("A"),
+            legend("B"),
+        ];
+        for n in 1..=4u32 {
+            for code in 0..kinds.len().pow(n) {
+                let marks: Vec<Mark> = (0..n)
+                    .map(|d| kinds[code / kinds.len().pow(d) % kinds.len()].clone())
+                    .collect();
+                let mut series: Vec<_> = marks
+                    .iter()
+                    .filter(|m| !is_legend(m))
+                    .filter_map(|m| m.series.clone())
+                    .collect();
+                series.sort_unstable();
+                series.dedup();
+                let s = scene(marks.clone());
+                for h in 0..marks.len() {
+                    for (i, m) in marks.iter().enumerate() {
+                        if i == h || is_legend(m) {
+                            continue;
+                        }
+                        let others = marks[h].series.is_some()
+                            && m.series.is_some()
+                            && marks[h].series != m.series;
+                        let want = if others && series.len() > 1 {
+                            Emphasis::Dim
+                        } else {
+                            Emphasis::Normal
+                        };
+                        assert_eq!(s.emphasis(i, Some(h), &[]), want, "{code} {n} {i} {h}");
+                    }
+                }
+            }
+        }
+    }
+
+    // fb20261225b: with the pointer over a chart of 10,000 marks in several
+    // series, every frame took a third of a second, because each mark counted
+    // the series of all the others. The limit is hundreds of times what it
+    // takes now.
+    #[test]
+    fn regression_fb20261225b_hovering_a_big_chart_stays_fast() {
+        let marks: Vec<Mark> = (0..40_000)
+            .map(|i| bar(0.0, "k").series(format!("S{}", i / 10_000)))
+            .collect();
+        let s = scene(marks);
+        let start = std::time::Instant::now();
+        for i in 0..s.marks.len() {
+            s.emphasis(i, Some(5), &[]);
+        }
+        let took = start.elapsed();
+        assert!(took.as_secs() < 2, "one frame took {took:?}");
+    }
+
+    #[test]
+    fn a_bowed_path_is_hit_where_it_is_drawn() {
+        // The box that rules paths out before they are flattened must not cut
+        // off a curve's belly or a stroke's edge beyond its ends.
+        let bow = vec![
+            PathOp::Move(20.0, 50.0),
+            PathOp::Cubic(20.0, 10.0, 80.0, 10.0, 80.0, 50.0),
+        ];
+        let subs = flatten(&bow);
+        let mark = || Mark::new(Shape::Path { ops: bow.clone() }).hit(Hit::new("p", "p", "1"));
+        let line = scene(vec![mark().stroke(Color::Series(0), 12.0)]);
+        let fill = scene(vec![mark().fill(Color::Series(0))]);
+        for j in 0..=120 {
+            for i in 0..=200 {
+                let (x, y) = (f64::from(i) / 2.0, f64::from(j) / 2.0);
+                let near = subs[0]
+                    .windows(2)
+                    .any(|w| segment_distance(x, y, w[0].0, w[0].1, w[1].0, w[1].1) <= 6.0);
+                assert_eq!(line.hit_test(x, y, &[]).is_some(), near, "stroke {x} {y}");
+                let inside = winding(&subs, x, y) != 0;
+                assert_eq!(fill.hit_test(x, y, &[]).is_some(), inside, "fill {x} {y}");
+            }
+        }
     }
 }

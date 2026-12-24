@@ -47,5 +47,9 @@ name = "fixtures"
 required-features = ["serde", "geo-world"]
 
 [[example]]
+name = "perf"
+required-features = ["serde", "geo-world", "png"]
+
+[[example]]
 name = "png"
 required-features = ["png"]

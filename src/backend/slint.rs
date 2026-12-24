@@ -219,8 +219,9 @@ impl SlintChart {
             None
         };
         let pixmap = pixmap.unwrap_or_else(|| {
-            let mut scene = self.scene.clone().expect("scene laid out above");
-            if let Some(rect) = self.brush() {
+            let scene = self.scene.as_ref().expect("scene laid out above");
+            let brushed = self.brush().map(|rect| {
+                let mut scene = scene.clone();
                 scene.marks.push(
                     Mark::new(Shape::Rect {
                         rect,
@@ -228,9 +229,10 @@ impl SlintChart {
                     })
                     .fill(Color::Link(0)),
                 );
-            }
+                scene
+            });
             paint(
-                &scene,
+                brushed.as_ref().unwrap_or(scene),
                 self.hovered(),
                 self.pointer,
                 &self.hidden,

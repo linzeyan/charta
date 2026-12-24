@@ -117,7 +117,13 @@ func (f mapFit) xy(lon, lat float64) (float64, float64) {
 // and its holes the other, whatever the input's winding: the nonzero fill
 // rule then leaves the holes empty.
 func (f mapFit) region(g geo.Geometry) []scene.PathOp {
-	var ops []scene.PathOp
+	n := 0
+	for _, poly := range g.Polygons {
+		for _, ring := range poly {
+			n += len(ring) + 1
+		}
+	}
+	ops := make([]scene.PathOp, 0, n)
 	for _, poly := range g.Polygons {
 		for r, ring := range poly {
 			if len(ring) < 3 {

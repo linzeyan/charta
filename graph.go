@@ -61,13 +61,12 @@ func (g *linkGraph) strength() []float64 {
 	return s
 }
 
-// links counts the links touching node i.
-func (g *linkGraph) links(i int) int {
-	n := 0
+// links counts the links touching each node.
+func (g *linkGraph) links() []int {
+	n := make([]int, len(g.names))
 	for _, e := range g.edges {
-		if e.S == i || e.T == i {
-			n++
-		}
+		n[e.S]++
+		n[e.T]++
 	}
 	return n
 }
@@ -78,15 +77,17 @@ func (g *linkGraph) links(i int) int {
 // over each other.
 func graph(links []Link, directed bool) (*linkGraph, error) {
 	g := &linkGraph{edges: make([]layout.Flow, 0, len(links))}
+	at := make(map[string]int)
 	index := func(n string) int {
-		for i, m := range g.names {
-			if m == n {
-				return i
-			}
+		i, ok := at[n]
+		if !ok {
+			i = len(g.names)
+			at[n] = i
+			g.names = append(g.names, n)
 		}
-		g.names = append(g.names, n)
-		return len(g.names) - 1
+		return i
 	}
+	seen := make(map[[2]int]bool, len(links))
 	for _, l := range links {
 		if !(isFinite(l.Value) && l.Value > 0) {
 			return nil, invalid("link %q → %q needs a positive value", l.Source, l.Target)
@@ -96,11 +97,10 @@ func graph(links []Link, directed bool) (*linkGraph, error) {
 		}
 		a := index(l.Source)
 		b := index(l.Target)
-		for _, e := range g.edges {
-			if (e.S == a && e.T == b) || (!directed && e.S == b && e.T == a) {
-				return nil, invalid("link %q → %q is given twice", l.Source, l.Target)
-			}
+		if seen[[2]int{a, b}] || (!directed && seen[[2]int{b, a}]) {
+			return nil, invalid("link %q → %q is given twice", l.Source, l.Target)
 		}
+		seen[[2]int{a, b}] = true
 		g.edges = append(g.edges, layout.Flow{S: a, T: b, V: l.Value})
 	}
 	return g, nil

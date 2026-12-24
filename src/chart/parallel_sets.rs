@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use super::frame::{self, Key, halo_label, text};
 use super::graph::band;
 use super::{Chart, GAP, MAX_SERIES, PAD, TICK_SIZE, check_size, count, describe};
@@ -99,6 +101,7 @@ impl ParallelSetsChart {
         }
         let mut cats: Vec<Vec<String>> = vec![Vec::new(); d];
         let mut idx = Vec::with_capacity(self.combinations.len());
+        let mut seen = HashSet::with_capacity(self.combinations.len());
         for (k, c) in self.combinations.iter().enumerate() {
             if c.categories.len() != d {
                 return Err(Error::InvalidData(format!(
@@ -109,15 +112,6 @@ impl ParallelSetsChart {
             if !(c.count.is_finite() && c.count > 0.0) {
                 return Err(Error::InvalidData(format!(
                     "combination {k} needs a positive count"
-                )));
-            }
-            if self.combinations[..k]
-                .iter()
-                .any(|o| o.categories == c.categories)
-            {
-                return Err(Error::InvalidData(format!(
-                    "combination {:?} is given twice",
-                    c.categories
                 )));
             }
             let row: Vec<usize> = (0..d)
@@ -131,6 +125,12 @@ impl ParallelSetsChart {
                     },
                 )
                 .collect();
+            if !seen.insert(row.clone()) {
+                return Err(Error::InvalidData(format!(
+                    "combination {:?} is given twice",
+                    c.categories
+                )));
+            }
             idx.push(row);
         }
         // The first dimension's categories color every ribbon.
@@ -203,11 +203,15 @@ impl Chart for ParallelSetsChart {
         // the first dimension's category orders within that.
         for j in 0..d - 1 {
             let mut groups: Vec<((usize, usize, usize), f64)> = Vec::new();
+            let mut index: HashMap<_, usize> = HashMap::new();
             for (c, row) in self.combinations.iter().zip(&idx) {
                 let key = (row[0], row[j], row[j + 1]);
-                match groups.iter_mut().find(|g| g.0 == key) {
-                    Some(g) => g.1 += c.count,
-                    None => groups.push((key, c.count)),
+                match index.get(&key) {
+                    Some(&g) => groups[g].1 += c.count,
+                    None => {
+                        index.insert(key, groups.len());
+                        groups.push((key, c.count));
+                    }
                 }
             }
             let mut by_left: Vec<usize> = (0..groups.len()).collect();

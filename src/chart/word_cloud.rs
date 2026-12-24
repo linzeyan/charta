@@ -86,13 +86,15 @@ fn overlaps(a: &Rect, b: &Rect) -> bool {
 type Placed = (usize, f64, Rect);
 
 /// Places the words in `order` with the largest at `top` px, each at the
-/// first free spot on the spiral; the words that found none are counted.
+/// first free spot on the spiral; the words that found none are counted, and
+/// once there are `most` of them it gives up.
 fn place(
     words: &[Word],
     order: &[usize],
     top: f64,
     plot: Rect,
     measure: &dyn TextMeasure,
+    most: usize,
 ) -> (Vec<Placed>, usize) {
     let (cx, cy) = (plot.x + plot.w / 2.0, plot.y + plot.h / 2.0);
     let heaviest = words.iter().map(|w| w.weight).fold(0.0, f64::max);
@@ -114,7 +116,9 @@ fn place(
             measure.width(&w.text, size, Weight::Semibold) + 2.0 * WORD_PAD,
             size + 2.0 * WORD_PAD,
         );
-        let fits = |sx: i64, sy: i64| {
+        // The word that blocked the last spot usually blocks the next one too.
+        let mut blocker = 0;
+        let mut fits = |sx: i64, sy: i64| {
             let r = Rect {
                 x: cx + sx as f64 * dx - bw / 2.0,
                 y: cy + sy as f64 * dy - bh / 2.0,
@@ -125,7 +129,16 @@ fn place(
                 && r.y >= plot.y
                 && r.x + r.w <= plot.x + plot.w
                 && r.y + r.h <= plot.y + plot.h;
-            (inside && !placed.iter().any(|p| overlaps(&p.2, &r))).then_some(r)
+            if !inside || placed.get(blocker).is_some_and(|p| overlaps(&p.2, &r)) {
+                return None;
+            }
+            match placed.iter().position(|p| overlaps(&p.2, &r)) {
+                Some(k) => {
+                    blocker = k;
+                    None
+                }
+                None => Some(r),
+            }
         };
         let mut spot = fits(0, 0);
         let (mut sx, mut sy) = (0i64, 0i64);
@@ -146,7 +159,12 @@ fn place(
         match spot {
             Some(r) => placed.push((i, size, r)),
             // Smaller words come later and may still fit.
-            None => dropped += 1,
+            None => {
+                dropped += 1;
+                if dropped == most {
+                    break;
+                }
+            }
         }
     }
     (placed, dropped)
@@ -189,10 +207,11 @@ impl Chart for WordCloudChart {
         // drops fewest wins, the larger on a tie; what still does not fit is
         // left to the count in the accessible name.
         let mut largest = max_font;
-        let (mut placed, mut dropped) = place(&self.words, &order, largest, plot, measure);
+        let (mut placed, mut dropped) =
+            place(&self.words, &order, largest, plot, measure, usize::MAX);
         while dropped > 0 && largest > MIN_FONT {
             largest *= SHRINK;
-            let (p, d) = place(&self.words, &order, largest, plot, measure);
+            let (p, d) = place(&self.words, &order, largest, plot, measure, dropped);
             if d < dropped {
                 (placed, dropped) = (p, d);
             }

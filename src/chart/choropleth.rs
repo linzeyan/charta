@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::frame::{self, seq_class, seq_legend};
 use super::map::{BORDER, Fit, map_chart, regions};
 use super::{Chart, PAD, check_size, count, describe, finite};
@@ -63,22 +65,24 @@ impl Chart for ChoroplethChart {
     fn scene(&self, width: f64, height: f64, measure: &dyn TextMeasure) -> Result<Scene, Error> {
         check_size(width, height)?;
         let regions = regions(&self.features, self.basemap.as_deref())?;
+        let mut by_id = HashMap::with_capacity(regions.len());
+        for (i, f) in regions.iter().enumerate() {
+            by_id.entry(f.id.as_str()).or_insert(i);
+        }
         let mut value: Vec<Option<f64>> = vec![None; regions.len()];
-        for (k, r) in self.values.iter().enumerate() {
+        for r in &self.values {
             finite(&format!("the value for {:?}", r.id), r.value)?;
-            if self.values[..k].iter().any(|o| o.id == r.id) {
+            // An unmatched id is almost always a code mismatch (ISO 2 vs
+            // 3 letters, a typo): silently dropping it would hide data.
+            let i = *by_id
+                .get(r.id.as_str())
+                .ok_or_else(|| Error::InvalidData(format!("no region has id {:?}", r.id)))?;
+            if value[i].replace(r.value).is_some() {
                 return Err(Error::InvalidData(format!(
                     "region {:?} has two values",
                     r.id
                 )));
             }
-            // An unmatched id is almost always a code mismatch (ISO 2 vs
-            // 3 letters, a typo): silently dropping it would hide data.
-            let i = regions
-                .iter()
-                .position(|f| f.id == r.id)
-                .ok_or_else(|| Error::InvalidData(format!("no region has id {:?}", r.id)))?;
-            value[i] = Some(r.value);
         }
         let (lo, hi) = self
             .values

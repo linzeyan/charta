@@ -87,13 +87,15 @@ func Sankey(n int, edges []Flow, top, bottom, padding float64) (l *SankeyLayout,
 		current[i] = i
 	}
 	x := 0
+	queued := make([]int, n)
 	for len(current) > 0 {
 		var next []int
 		for _, i := range current {
 			depth[i] = x
 			for _, k := range out[i] {
-				if !slices.Contains(next, edges[k].T) {
-					next = append(next, edges[k].T)
+				if t := edges[k].T; queued[t] != x+1 {
+					queued[t] = x + 1
+					next = append(next, t)
 				}
 			}
 		}
@@ -310,12 +312,12 @@ func (s *sankeyState) relaxLeftToRight(columns [][]int, alpha, beta float64) {
 			y, w := 0.0, 0.0
 			for _, k := range s.inc[t] {
 				e := s.edges[k]
-				v := e.V * float64(s.layer[t]-s.layer[e.S])
+				v := float64(e.V * float64(s.layer[t]-s.layer[e.S]))
 				y += float64(s.targetTop(e.S, t) * v)
 				w += v
 			}
 			if w > 0 {
-				dy := (y/w - s.y0[t]) * alpha
+				dy := float64((y/w - s.y0[t]) * alpha)
 				s.y0[t] += dy
 				s.y1[t] += dy
 				s.resortNeighbors(t)
@@ -332,12 +334,12 @@ func (s *sankeyState) relaxRightToLeft(columns [][]int, alpha, beta float64) {
 			y, w := 0.0, 0.0
 			for _, k := range s.out[src] {
 				e := s.edges[k]
-				v := e.V * float64(s.layer[e.T]-s.layer[src])
+				v := float64(e.V * float64(s.layer[e.T]-s.layer[src]))
 				y += float64(s.sourceTop(src, e.T) * v)
 				w += v
 			}
 			if w > 0 {
-				dy := (y/w - s.y0[src]) * alpha
+				dy := float64((y/w - s.y0[src]) * alpha)
 				s.y0[src] += dy
 				s.y1[src] += dy
 				s.resortNeighbors(src)
@@ -361,7 +363,7 @@ func (s *sankeyState) settle(column []int, alpha float64) {
 
 func (s *sankeyState) pushDown(column []int, y float64, from int, alpha float64) {
 	for _, i := range column[min(from, len(column)):] {
-		dy := (y - s.y0[i]) * alpha
+		dy := float64((y - s.y0[i]) * alpha)
 		if dy > 1e-6 {
 			s.y0[i] += dy
 			s.y1[i] += dy
@@ -373,7 +375,7 @@ func (s *sankeyState) pushDown(column []int, y float64, from int, alpha float64)
 func (s *sankeyState) pushUp(column []int, y float64, from int, alpha float64) {
 	for k := from; k >= 0; k-- {
 		i := column[k]
-		dy := (s.y1[i] - y) * alpha
+		dy := float64((s.y1[i] - y) * alpha)
 		if dy > 1e-6 {
 			s.y0[i] -= dy
 			s.y1[i] -= dy

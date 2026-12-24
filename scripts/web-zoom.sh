@@ -7,6 +7,8 @@
 #   - a double click shows everything again;
 #   - a shift-drag on a scatterplot shades a box, then zooms to it; one the
 #     browser cancels takes its shading and leaves the zoom;
+#   - over a thousand marks change without a fade, fewer with one, and zooming
+#     in to a few brings the fade back;
 #   - a bar chart, which does not zoom, leaves the wheel to the page;
 #   - a chart in a box narrower than itself does not widen it (its hidden
 #     screen-reader table once did, scrolling narrow pages sideways).
@@ -45,6 +47,12 @@ cat >"$work/fixtures/scatter.json" <<'JSON'
   {"x": 1, "y": 3}, {"x": 2, "y": 8}, {"x": 3, "y": 4}, {"x": 4, "y": 5}, {"x": 5, "y": 1},
   {"x": 6, "y": 9}, {"x": 7, "y": 6}, {"x": 8, "y": 2}, {"x": 9, "y": 7}, {"x": 10, "y": 5}]}]}}
 JSON
+python3 -I - >"$work/fixtures/dense.json" <<'PY'
+import json
+points = [{"x": 1 + i % 60, "y": 1 + i // 60} for i in range(1200)]
+series = [{"name": "Even", "points": points[::2]}, {"name": "Odd", "points": points[1::2]}]
+print(json.dumps({"width": 640, "height": 400, "chart": {"type": "scatter", "series": series}}))
+PY
 cat >"$work/fixtures/bar.json" <<'JSON'
 {"width": 640, "height": 400, "chart": {"type": "bar",
   "data": [{"label": "A", "value": 3}, {"label": "B", "value": 5}]}}
@@ -55,7 +63,7 @@ JSON
 page="$out/zoom-test.html"
 {
   echo '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">'
-  for c in line scatter bar; do
+  for c in line scatter bar dense; do
     echo "<div id=\"$c\" style=\"margin:8px\">"
     cat "$work/html/$c.html"
     echo '</div>'
@@ -64,7 +72,7 @@ page="$out/zoom-test.html"
   echo '<script type="module">'
   echo 'import { zoom } from "./zoom.js";'
   echo 'const specs = {'
-  for c in line scatter bar; do echo "$c: $(cat "$work/fixtures/$c.json"),"; done
+  for c in line scatter bar dense; do echo "$c: $(cat "$work/fixtures/$c.json"),"; done
   echo '};'
   cat <<'JS'
 // The probe is written as the steps go, so a page that stalls still shows
@@ -162,6 +170,15 @@ try {
   await settle();
   out.cancel = { shaded, shadeGone: !shade(scatter), zoomKept: scatter.querySelector("svg").outerHTML === html };
 
+  step("fade");
+  const dense = document.querySelector("#dense .charta");
+  const fades = (root) => getComputedStyle(root.querySelector("[data-series]:not(.ch-leg)")).transitionDuration !== "0s";
+  out.fade = { few: fades(line), many: fades(dense) };
+  await zoom(dense, specs.dense.chart);
+  for (let k = 0; k < 6; k++) wheel(dense, -200);
+  await settle();
+  out.fade.zoomed = fades(dense);
+
   step("done");
   out.pass =
     out.zooms.join() === "true,true,false" && out.columns === 8 &&
@@ -171,7 +188,8 @@ try {
     out.reset === 8 && !out.barPrevented && out.narrowWidth <= 100 &&
     out.brush.box && out.brush.box.w === 100 && out.brush.box.h === 100 &&
     out.brush.dotsAfter < out.brush.dotsBefore && out.brush.dotsAfter > 0 && out.brush.shadeGone &&
-    out.cancel.shaded && out.cancel.shadeGone && out.cancel.zoomKept;
+    out.cancel.shaded && out.cancel.shadeGone && out.cancel.zoomKept &&
+    out.fade.few && !out.fade.many && out.fade.zoomed;
 } catch (e) {
   out.error = String(e && e.stack || e);
   out.pass = false;

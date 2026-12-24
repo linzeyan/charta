@@ -2,6 +2,8 @@ package layout
 
 import (
 	"math"
+	"slices"
+	"sync"
 
 	"github.com/linzeyan/charta/scene"
 )
@@ -35,16 +37,20 @@ const (
 	forceMaxDepth = 32
 )
 
+// none is no node in a leaf's list.
+const none = -1
+
 // cell is a quadtree cell over the square at (x, y) of side size: how many
-// nodes it holds and their centroid, and either four children or, as a
-// leaf, the nodes themselves.
+// nodes it holds and their centroid, and either four children in a row, the
+// first at kids, or, as a leaf (kids 0: that is the root), the nodes
+// themselves, a list from head to tail through quadtree.next.
 type cell struct {
 	x, y, size float64
 	depth      int
 	count      int
 	cx, cy     float64
-	kids       *[4]int
-	nodes      []int
+	kids       int
+	head, tail int
 }
 
 // quadrant is which child holds (px, py): right adds 1, lower adds 2.
@@ -60,9 +66,15 @@ func (c *cell) quadrant(px, py float64) int {
 	return q
 }
 
-// quadtree is the tree over p, root first; a child always comes after its
-// parent.
-func quadtree(p []scene.Point) []cell {
+// quadtree is the tree over a set of points, root first; a child always comes
+// after its parent. It is built again on every tick, in the same memory.
+type quadtree struct {
+	cells []cell
+	next  []int
+	stack []int
+}
+
+func (t *quadtree) build(p []scene.Point) {
 	x0, y0, x1, y1 := p[0].X, p[0].Y, p[0].X, p[0].Y
 	for _, q := range p {
 		x0, y0 = math.Min(x0, q.X), math.Min(y0, q.Y)
@@ -72,48 +84,51 @@ func quadtree(p []scene.Point) []cell {
 	if !(size > 0) {
 		size = 1
 	}
-	cells := []cell{{x: x0, y: y0, size: size}}
+	cells := append(t.cells[:0], cell{x: x0, y: y0, size: size, head: none, tail: none})
+	t.next = t.next[:0]
 	for i, q := range p {
+		t.next = append(t.next, none)
 		c := 0
 		for {
-			if k := cells[c].kids; k != nil {
-				c = k[cells[c].quadrant(q.X, q.Y)]
+			cl := &cells[c]
+			if cl.kids != 0 {
+				c = cl.kids + cl.quadrant(q.X, q.Y)
 				continue
 			}
-			cl := &cells[c]
-			shared := len(cl.nodes) > 0 && p[cl.nodes[0]] == q
-			if len(cl.nodes) == 0 || shared || cl.depth == forceMaxDepth {
-				cl.nodes = append(cl.nodes, i)
+			if cl.head == none {
+				cl.head, cl.tail = i, i
+				break
+			}
+			if p[cl.head] == q || cl.depth == forceMaxDepth {
+				t.next[cl.tail] = i
+				cl.tail = i
 				break
 			}
 			// Split: the nodes here (all at one spot) move down a level, and
 			// the new one tries again.
 			x, y, half, depth := cl.x, cl.y, cl.size/2, cl.depth+1
-			moved := cl.nodes
-			first := len(cells)
+			head, tail := cl.head, cl.tail
+			to := len(cells) + cl.quadrant(p[head].X, p[head].Y)
+			cl.kids = len(cells)
 			for k := range 4 {
-				cells = append(cells, cell{x: x + float64(float64(k%2)*half), y: y + float64(float64(k/2)*half), size: half, depth: depth})
+				cells = append(cells, cell{x: x + float64(float64(k%2)*half), y: y + float64(float64(k/2)*half), size: half, depth: depth, head: none, tail: none})
 			}
-			cl = &cells[c]
-			cl.nodes = nil
-			j := moved[0]
-			cells[first+cl.quadrant(p[j].X, p[j].Y)].nodes = moved
-			cl.kids = &[4]int{first, first + 1, first + 2, first + 3}
+			cells[to].head, cells[to].tail = head, tail
 		}
 	}
 	// Children come after parents, so backward is children first.
 	for c := len(cells) - 1; c >= 0; c-- {
 		cl := &cells[c]
 		count, sx, sy := 0, 0.0, 0.0
-		if cl.kids != nil {
-			for _, k := range cl.kids {
+		if cl.kids != 0 {
+			for k := cl.kids; k < cl.kids+4; k++ {
 				w := float64(cells[k].count)
 				count += cells[k].count
 				sx += float64(w * cells[k].cx)
 				sy += float64(w * cells[k].cy)
 			}
 		} else {
-			for _, j := range cl.nodes {
+			for j := cl.head; j != none; j = t.next[j] {
 				count++
 				sx += p[j].X
 				sy += p[j].Y
@@ -124,14 +139,14 @@ func quadtree(p []scene.Point) []cell {
 			cl.cx, cl.cy = sx/float64(count), sy/float64(count)
 		}
 	}
-	return cells
+	t.cells = cells
 }
 
 // manyBody adds every node's push from all the others to v, Barnes–Hut
 // style.
-func manyBody(p, v []scene.Point, alpha float64, rng *lcg) {
-	cells := quadtree(p)
-	var stack []int
+func (t *quadtree) manyBody(p, v []scene.Point, alpha float64, rng *lcg) {
+	t.build(p)
+	cells, stack := t.cells, t.stack
 	for i := range p {
 		stack = append(stack, 0)
 		for len(stack) > 0 {
@@ -145,14 +160,14 @@ func manyBody(p, v []scene.Point, alpha float64, rng *lcg) {
 			l := float64(x*x) + float64(y*y)
 			far := float64(cl.size*cl.size)/forceTheta2 < l
 			if !far {
-				if cl.kids != nil {
+				if cl.kids != 0 {
 					// Pushed backward, so the children are visited in order.
 					for k := 3; k >= 0; k-- {
-						stack = append(stack, cl.kids[k])
+						stack = append(stack, cl.kids+k)
 					}
 					continue
 				}
-				if len(cl.nodes) == 1 && cl.nodes[0] == i {
+				if cl.head == i && cl.tail == i {
 					continue
 				}
 			}
@@ -172,7 +187,7 @@ func manyBody(p, v []scene.Point, alpha float64, rng *lcg) {
 			others := cl.count
 			if !far {
 				others = 0
-				for _, j := range cl.nodes {
+				for j := cl.head; j != none; j = t.next[j] {
 					if j != i {
 						others++
 					}
@@ -183,13 +198,50 @@ func manyBody(p, v []scene.Point, alpha float64, rng *lcg) {
 			v[i].Y += float64(y * w)
 		}
 	}
+	t.stack = stack
 }
 
 func jiggle(rng *lcg) float64 { return (rng.next() - 0.5) * 1e-6 }
 
+// laid is a graph and where its nodes ended up.
+type laid struct {
+	n     int
+	edges [][2]int
+	p     []scene.Point
+}
+
+// recent holds the last few layouts, newest first: egui, Gio and MyGo lay a
+// chart out again on every frame, and the simulation costs far more than the
+// rest of the chart.
+var recent struct {
+	sync.Mutex
+	layouts []laid
+}
+
+const maxRecent = 4
+
 // Force returns positions for n nodes joined by edges, in layout units
-// centered on the origin; the caller scales them to the plot.
+// centered on the origin; the caller scales them to the plot. The caller must
+// not change edges or the result afterwards.
 func Force(n int, edges [][2]int) []scene.Point {
+	same := func(l laid) bool { return l.n == n && slices.Equal(l.edges, edges) }
+	recent.Lock()
+	k := slices.IndexFunc(recent.layouts, same)
+	if k >= 0 {
+		p := recent.layouts[k].p
+		recent.Unlock()
+		return p
+	}
+	recent.Unlock()
+	p := simulate(n, edges)
+	recent.Lock()
+	recent.layouts = slices.Insert(recent.layouts, 0, laid{n, edges, p})
+	recent.layouts = recent.layouts[:min(len(recent.layouts), maxRecent)]
+	recent.Unlock()
+	return p
+}
+
+func simulate(n int, edges [][2]int) []scene.Point {
 	rng := lcg{1}
 	// Random starts over d3's phyllotaxis radius; d3's own spiral needs sin
 	// and cos, whose last bit differs between the ports' math libraries.
@@ -217,6 +269,7 @@ func Force(n int, edges [][2]int) []scene.Point {
 		bias[k] = degree[s] / (degree[s] + degree[t])
 	}
 
+	var tree quadtree
 	alpha := 1.0
 	for range forceTicks {
 		alpha -= float64(alpha * forceAlphaDecay)
@@ -240,12 +293,12 @@ func Force(n int, edges [][2]int) []scene.Point {
 			v[s].X += float64(x * (1 - b))
 			v[s].Y += float64(y * (1 - b))
 		}
-		manyBody(p, v, alpha, &rng)
+		tree.manyBody(p, v, alpha, &rng)
 		for i := range n {
 			v[i].X -= float64(p[i].X * forceGravity * alpha)
 			v[i].Y -= float64(p[i].Y * forceGravity * alpha)
-			v[i].X *= forceVelocityKeep
-			v[i].Y *= forceVelocityKeep
+			v[i].X = float64(v[i].X * forceVelocityKeep)
+			v[i].Y = float64(v[i].Y * forceVelocityKeep)
 			p[i].X += v[i].X
 			p[i].Y += v[i].Y
 		}

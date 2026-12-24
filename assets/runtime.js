@@ -7,23 +7,33 @@
   const svg = root.querySelector("svg");
   const tip = root.querySelector(".ch-tip");
   const [tipValue, tipLabel, tipRows] = tip.children;
-  const marks = Array.from(svg.querySelectorAll(".ch-m"));
   // Everything drawn for a series except its legend entry: dims while
   // another series is highlighted, disappears while its series is hidden.
   const members = Array.from(svg.querySelectorAll("[data-series]:not(.ch-leg)"));
   // Series dimming only means something with two or more series; a single
   // series just lifts the hovered mark.
   const multi = new Set(members.map((m) => m.dataset.series)).size > 1;
+  // Fading thousands of marks at once takes the browser longer than the fade.
+  root.classList.toggle("ch-many", members.length > 1000);
   const hidden = new Set();
   let current = null;
+  let lit = null;
+  let focus;
 
   function emphasize(on) {
     // A hidden series (its legend entry is still hoverable) has nothing on
     // the plot to focus on, so it dims nothing.
-    const series = on && !hidden.has(on.dataset.series) ? on.dataset.series : undefined;
-    for (const x of marks) x.classList.toggle("ch-on", x === on);
+    const series = multi && on && !hidden.has(on.dataset.series) ? on.dataset.series : undefined;
+    if (lit !== on) {
+      if (lit) lit.classList.remove("ch-on");
+      if (on) on.classList.add("ch-on");
+      lit = on;
+    }
+    // Moving within a series, or over empty plot, leaves the dimming as it is.
+    if (series === focus) return;
+    focus = series;
     for (const x of members) {
-      x.classList.toggle("ch-dim", multi && series !== undefined && x.dataset.series !== series);
+      x.classList.toggle("ch-dim", series !== undefined && x.dataset.series !== series);
     }
   }
 

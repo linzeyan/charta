@@ -119,8 +119,14 @@ impl Fit {
     /// holes the other, whatever the input's winding: the nonzero fill rule
     /// then leaves the holes empty.
     pub fn region(&self, g: &Geometry) -> Vec<PathOp> {
-        let mut ops = Vec::new();
-        for poly in g.polygons() {
+        let polygons = g.polygons();
+        let points = polygons
+            .iter()
+            .copied()
+            .flatten()
+            .map(|ring| ring.len() + 1);
+        let mut ops = Vec::with_capacity(points.sum());
+        for poly in polygons {
             for (r, ring) in poly.iter().enumerate() {
                 let mut pts: Vec<(f64, f64)> =
                     ring.iter().map(|&(lon, lat)| self.xy(lon, lat)).collect();

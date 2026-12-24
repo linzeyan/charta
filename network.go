@@ -54,7 +54,7 @@ func (c NetworkChart) Scene(width, height float64, m base.TextMeasure) (*scene.S
 		edges[k] = [2]int{e.S, e.T}
 	}
 	p := layout.Force(n, edges)
-	strength := g.strength()
+	strength, links := g.strength(), g.links()
 	maxS := 0.0
 	for _, s := range strength {
 		maxS = math.Max(maxS, s)
@@ -117,7 +117,7 @@ func (c NetworkChart) Scene(width, height float64, m base.TextMeasure) (*scene.S
 				Key:   fmt.Sprintf("node-%d", i),
 				Label: name,
 				Value: base.Value(strength[i]),
-				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(g.links(i))}},
+				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(links[i])}},
 			},
 		})
 	}

@@ -67,7 +67,7 @@ type BoxStats struct {
 
 func Box(sorted []float64) BoxStats {
 	q1, median, q3 := Quantile(sorted, 0.25), Quantile(sorted, 0.5), Quantile(sorted, 0.75)
-	reach := 1.5 * (q3 - q1)
+	reach := float64(1.5 * (q3 - q1))
 	loFence, hiFence := q1-reach, q3+reach
 	b := BoxStats{Q1: q1, Median: median, Q3: q3, Low: math.Inf(1), High: math.Inf(-1)}
 	for _, v := range sorted {

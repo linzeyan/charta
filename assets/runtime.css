@@ -19,4 +19,6 @@
 .ch-rows div{display:flex;align-items:center;gap:6px}
 .ch-rows i{width:12px;height:2px;border-radius:1px}
 .ch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ch-many .ch-m .ch-s,.ch-many [data-series]{transition:none}
+.ch-many .ch-dim{opacity:1;fill-opacity:.35;stroke-opacity:.35}
 @media (prefers-reduced-motion:reduce){.ch-m .ch-s,[data-series]{transition:none}}

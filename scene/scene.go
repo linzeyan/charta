@@ -350,22 +350,27 @@ func (s *Scene) Emphasis(i, hovered int, hidden []string) Emphasis {
 		return Normal
 	}
 	focus, own := s.Marks[hovered].Series, m.Series
-	if focus != "" && own != "" && focus != own && s.seriesCount() > 1 {
+	onLegend := s.Marks[hovered].Hit != nil && s.Marks[hovered].Hit.Kind == HitLegend
+	if focus != "" && own != "" && focus != own && (!onLegend || s.hasOtherSeries(own)) {
 		return Dim
 	}
 	return Normal
 }
 
-// seriesCount is the number of distinct series among the plot's marks
-// (legend entries excluded).
-func (s *Scene) seriesCount() int {
-	seen := map[string]bool{}
-	for _, m := range s.Marks {
-		if m.Series != "" && (m.Hit == nil || m.Hit.Kind != HitLegend) {
-			seen[m.Series] = true
+// hasOtherSeries reports whether the plot (legend entries excluded) has a
+// mark of a series other than own. It looks from both ends inward: series
+// are drawn one after another, so one of the two ends is nearly always
+// another series.
+func (s *Scene) hasOtherSeries(own string) bool {
+	other := func(m *Mark) bool {
+		return m.Series != "" && m.Series != own && (m.Hit == nil || m.Hit.Kind != HitLegend)
+	}
+	for i, j := 0, len(s.Marks)-1; i <= j; i, j = i+1, j-1 {
+		if other(&s.Marks[i]) || other(&s.Marks[j]) {
+			return true
 		}
 	}
-	return len(seen)
+	return false
 }
 
 func isHidden(m Mark, hidden []string) bool {
@@ -403,6 +408,9 @@ func contains(s Shape, x, y, strokeWidth float64, filled bool) bool {
 		dx, dy := x-s.CX, y-s.CY
 		return math.Sqrt(float64(dx*dx)+float64(dy*dy)) <= s.R+strokeWidth/2
 	case PathShape:
+		if !around(s.Ops, x, y, tolerance) {
+			return false
+		}
 		subs := Flatten(s.Ops)
 		if filled {
 			return winding(subs, x, y) != 0
@@ -417,6 +425,26 @@ func contains(s Shape, x, y, strokeWidth float64, filled bool) bool {
 		}
 	}
 	return false
+}
+
+// around reports whether (x, y) is within margin of the box around the path's
+// points; a curve never leaves the box of its control points.
+func around(ops []PathOp, x, y, margin float64) bool {
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	add := func(x, y float64) {
+		x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+	}
+	for _, op := range ops {
+		switch op.Verb {
+		case CubicTo:
+			add(op.X1, op.Y1)
+			add(op.X2, op.Y2)
+			add(op.X, op.Y)
+		case MoveTo, LineTo:
+			add(op.X, op.Y)
+		}
+	}
+	return x >= x0-margin && x <= x1+margin && y >= y0-margin && y <= y1+margin
 }
 
 // winding is the nonzero winding number of (x, y) against the subpaths,

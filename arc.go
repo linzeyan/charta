@@ -84,7 +84,7 @@ func (c ArcChart) Scene(width, height float64, m base.TextMeasure) (*scene.Scene
 			},
 		})
 	}
-	strength := g.strength()
+	strength, links := g.strength(), g.links()
 	for i, name := range g.names {
 		marks = append(marks, scene.Mark{
 			Shape:  scene.CircleShape{CX: x(i), CY: baseY, R: dotRadius},
@@ -95,7 +95,7 @@ func (c ArcChart) Scene(width, height float64, m base.TextMeasure) (*scene.Scene
 				Key:   fmt.Sprintf("node-%d", i),
 				Label: name,
 				Value: base.Value(strength[i]),
-				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(g.links(i))}},
+				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(links[i])}},
 				Area:  &scene.Rect{X: x(i) - minTarget/2, Y: baseY - minTarget/2, W: minTarget, H: minTarget},
 			},
 		})

@@ -200,7 +200,7 @@ func (c NonRibbonChordChart) Scene(width, height float64, m base.TextMeasure) (*
 	r := math.Min(width/2-pad, (height-pad-top)/2) - room
 	r = math.Max(r, dotRadius+1)
 	angle := func(i int) float64 { return float64(i) * tau / float64(n) }
-	strength := g.strength()
+	strength, links := g.strength(), g.links()
 	maxV := 0.0
 	for _, e := range g.edges {
 		maxV = math.Max(maxV, e.V)
@@ -233,7 +233,7 @@ func (c NonRibbonChordChart) Scene(width, height float64, m base.TextMeasure) (*
 				Key:   fmt.Sprintf("node-%d", i),
 				Label: name,
 				Value: base.Value(strength[i]),
-				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(g.links(i))}},
+				Rows:  []scene.TipRow{{Name: "links", Value: strconv.Itoa(links[i])}},
 			},
 		})
 		// Right half reads outward left to right; the left half is flipped

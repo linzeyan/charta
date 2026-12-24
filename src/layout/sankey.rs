@@ -67,13 +67,16 @@ pub(crate) fn sankey(
     let mut depth = vec![0; n];
     let mut current: Vec<usize> = (0..n).collect();
     let mut x = 0;
+    let mut queued = vec![0; n];
     while !current.is_empty() {
         let mut next = Vec::new();
         for &i in &current {
             depth[i] = x;
             for &k in &out[i] {
-                if !next.contains(&edges[k].1) {
-                    next.push(edges[k].1);
+                let t = edges[k].1;
+                if queued[t] != x + 1 {
+                    queued[t] = x + 1;
+                    next.push(t);
                 }
             }
         }

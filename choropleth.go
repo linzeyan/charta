@@ -34,27 +34,25 @@ func (c ChoroplethChart) Scene(width, height float64, m base.TextMeasure) (*scen
 	if err != nil {
 		return nil, err
 	}
+	byID := make(map[string]int, len(regs))
+	for i, f := range regs {
+		if _, ok := byID[f.ID]; !ok {
+			byID[f.ID] = i
+		}
+	}
 	value := make([]*float64, len(regs))
-	for k, r := range c.Values {
+	for _, r := range c.Values {
 		if err := finite(fmt.Sprintf("the value for %q", r.ID), r.Value); err != nil {
 			return nil, err
 		}
-		for _, o := range c.Values[:k] {
-			if o.ID == r.ID {
-				return nil, invalid("region %q has two values", r.ID)
-			}
-		}
 		// An unmatched id is almost always a code mismatch (ISO 2 vs 3
 		// letters, a typo): silently dropping it would hide data.
-		i := -1
-		for j, f := range regs {
-			if f.ID == r.ID {
-				i = j
-				break
-			}
-		}
-		if i < 0 {
+		i, ok := byID[r.ID]
+		if !ok {
 			return nil, invalid("no region has id %q", r.ID)
+		}
+		if value[i] != nil {
+			return nil, invalid("region %q has two values", r.ID)
 		}
 		v := r.Value
 		value[i] = &v

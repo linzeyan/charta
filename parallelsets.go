@@ -47,21 +47,13 @@ func (c ParallelSetsChart) index() ([][]string, [][]int, error) {
 	}
 	cats := make([][]string, d)
 	idx := make([][]int, 0, len(c.Combinations))
+	seen := make(map[string]bool, len(c.Combinations))
 	for k, co := range c.Combinations {
 		if len(co.Categories) != d {
 			return nil, nil, invalid("combination %d has %d categories for %d dimensions", k, len(co.Categories), d)
 		}
 		if !(isFinite(co.Count) && co.Count > 0) {
 			return nil, nil, invalid("combination %d needs a positive count", k)
-		}
-		for _, o := range c.Combinations[:k] {
-			if slices.Equal(o.Categories, co.Categories) {
-				quoted := make([]string, d)
-				for j, s := range co.Categories {
-					quoted[j] = fmt.Sprintf("%q", s)
-				}
-				return nil, nil, invalid("combination [%s] is given twice", strings.Join(quoted, ", "))
-			}
 		}
 		row := make([]int, d)
 		for j := range d {
@@ -72,6 +64,15 @@ func (c ParallelSetsChart) index() ([][]string, [][]int, error) {
 			}
 			row[j] = i
 		}
+		key := fmt.Sprint(row)
+		if seen[key] {
+			quoted := make([]string, d)
+			for j, s := range co.Categories {
+				quoted[j] = fmt.Sprintf("%q", s)
+			}
+			return nil, nil, invalid("combination [%s] is given twice", strings.Join(quoted, ", "))
+		}
+		seen[key] = true
 		idx = append(idx, row)
 	}
 	// The first dimension's categories color every ribbon.
@@ -154,15 +155,14 @@ func (c ParallelSetsChart) Scene(width, height float64, m base.TextMeasure) (*sc
 	}
 	for j := range d - 1 {
 		var groups []ribbon
+		index := make(map[[3]int]int)
 		for k, co := range c.Combinations {
-			row := idx[k]
-			at := slices.IndexFunc(groups, func(g ribbon) bool {
-				return g.first == row[0] && g.a == row[j] && g.b == row[j+1]
-			})
-			if at >= 0 {
+			key := [3]int{idx[k][0], idx[k][j], idx[k][j+1]}
+			if at, ok := index[key]; ok {
 				groups[at].v += co.Count
 			} else {
-				groups = append(groups, ribbon{row[0], row[j], row[j+1], co.Count})
+				index[key] = len(groups)
+				groups = append(groups, ribbon{key[0], key[1], key[2], co.Count})
 			}
 		}
 		byLeft := make([]int, len(groups))

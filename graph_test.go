@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/linzeyan/charta/internal/layout"
 	"github.com/linzeyan/charta/scene"
@@ -82,5 +83,27 @@ func TestAFlowBandHasItsThicknessAtBothEnds(t *testing.T) {
 	// ends' y.
 	if ops[1].Y1 != 20 || ops[1].Y2 != 60 || ops[3].Y1 != 65 || ops[3].Y2 != 25 {
 		t.Fatalf("%+v", ops)
+	}
+}
+
+// fb20261225c: an arc diagram of 100,000 links took over ten seconds, because
+// every link was checked against all the ones before it. The limit is a
+// hundred times what it takes now.
+func TestRegression_fb20261225c_ManyLinksAreReadQuickly(t *testing.T) {
+	links := make([]Link, 100000)
+	for i := range links {
+		links[i] = Link{fmt.Sprint("n", i), fmt.Sprint("n", i+1), 1}
+	}
+	start := time.Now()
+	g, err := graph(links, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := g.links()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("reading the links took %v", d)
+	}
+	if len(n) != 100001 || n[0] != 1 || n[1] != 2 || n[100000] != 1 {
+		t.Fatalf("%d nodes, links %v %v … %v", len(n), n[0], n[1], n[len(n)-1])
 	}
 }

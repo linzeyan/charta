@@ -5,6 +5,7 @@
 package raster
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
@@ -55,6 +56,7 @@ type canvasState struct {
 	dark  bool
 	fonts *Fonts
 	z     vector.Rasterizer
+	mask  image.Alpha
 }
 
 // Pointer is where the pointer is, in logical px: the tooltip sits beside
@@ -64,12 +66,20 @@ type Pointer struct{ X, Y float64 }
 // pt is a device-space point.
 type pt struct{ x, y float64 }
 
-// path is a list of closed subpaths in device space. The vector rasterizer
-// has no stroking, so strokes are expanded into filled outlines; every
-// outline that should add coverage is traced with positive area, holes
-// with negative area, because the rasterizer sums signed coverage.
+// path takes closed subpaths in device space, each from a begin on, and keeps
+// none of them: it widens a box around them or, given a rasterizer, passes
+// them on. The vector rasterizer has no stroking, so strokes are expanded into
+// filled outlines; every outline that should add coverage is traced with
+// positive area, holes with negative area, because the rasterizer sums signed
+// coverage.
 type path struct {
-	subs [][]seg
+	z                      *vector.Rasterizer
+	ox, oy                 float64
+	minX, minY, maxX, maxY float64
+	open                   bool
+	// mirrored reflects what is traced around x = axis.
+	mirrored bool
+	axis     float64
 }
 
 type segKind uint8
@@ -79,21 +89,50 @@ const (
 	segCube
 )
 
+// seg is a piece of a glyph's outline; the first of a subpath is its start.
 type seg struct {
 	kind segKind
 	p    [3]pt
 }
 
-func (p *path) begin(at pt) { p.subs = append(p.subs, []seg{{kind: segLine, p: [3]pt{at}}}) }
+// to is where q lands on the rasterizer, which starts at (ox, oy); without
+// one, the box grows to hold it.
+func (p *path) to(q pt) (float32, float32) {
+	if p.mirrored {
+		q.x = 2*p.axis - q.x
+	}
+	if p.z == nil {
+		p.minX, p.minY = min(p.minX, q.x), min(p.minY, q.y)
+		p.maxX, p.maxY = max(p.maxX, q.x), max(p.maxY, q.y)
+	}
+	return float32(q.x - p.ox), float32(q.y - p.oy)
+}
+
+func (p *path) begin(at pt) {
+	x, y := p.to(at)
+	if p.z != nil {
+		if p.open {
+			p.z.ClosePath()
+		}
+		p.z.MoveTo(x, y)
+	}
+	p.open = true
+}
 
 func (p *path) line(to pt) {
-	k := len(p.subs) - 1
-	p.subs[k] = append(p.subs[k], seg{kind: segLine, p: [3]pt{to}})
+	x, y := p.to(to)
+	if p.z != nil {
+		p.z.LineTo(x, y)
+	}
 }
 
 func (p *path) cube(c1, c2, to pt) {
-	k := len(p.subs) - 1
-	p.subs[k] = append(p.subs[k], seg{kind: segCube, p: [3]pt{c1, c2, to}})
+	x1, y1 := p.to(c1)
+	x2, y2 := p.to(c2)
+	x3, y3 := p.to(to)
+	if p.z != nil {
+		p.z.CubeTo(x1, y1, x2, y2, x3, y3)
+	}
 }
 
 // polygon adds a closed polygon, reversed when needed so its signed area has
@@ -104,13 +143,16 @@ func (p *path) polygon(pts []pt, positive bool) {
 		b := pts[(i+1)%len(pts)]
 		area += a.x*b.y - b.x*a.y
 	}
-	if (area > 0) != positive {
-		pts = slices.Clone(pts)
-		slices.Reverse(pts)
+	if (area > 0) == positive {
+		p.begin(pts[0])
+		for _, q := range pts[1:] {
+			p.line(q)
+		}
+		return
 	}
-	p.begin(pts[0])
-	for _, q := range pts[1:] {
-		p.line(q)
+	p.begin(pts[len(pts)-1])
+	for i := len(pts) - 2; i >= 0; i-- {
+		p.line(pts[i])
 	}
 }
 
@@ -123,7 +165,8 @@ func (p *path) roundedRect(x, y, w, h float64, c scene.Corners, s float64, posit
 	if !positive {
 		// Mirror horizontally to flip the winding; the outline is the same.
 		tl, tr, bl, br = tr, tl, br, bl
-		defer p.mirror(len(p.subs), x+w/2)
+		p.mirrored, p.axis = true, x+w/2
+		defer func() { p.mirrored = false }()
 	}
 	k := 1 - kappa
 	p.begin(pt{x + tl, y})
@@ -135,17 +178,6 @@ func (p *path) roundedRect(x, y, w, h float64, c scene.Corners, s float64, posit
 	p.cube(pt{x + bl*k, y + h}, pt{x, y + h - bl*k}, pt{x, y + h - bl})
 	p.line(pt{x, y + tl})
 	p.cube(pt{x, y + tl*k}, pt{x + tl*k, y}, pt{x + tl, y})
-}
-
-// mirror reflects subpaths from index `from` on around x = cx.
-func (p *path) mirror(from int, cx float64) {
-	for _, sub := range p.subs[from:] {
-		for i := range sub {
-			for j := range sub[i].p {
-				sub[i].p[j].x = 2*cx - sub[i].p[j].x
-			}
-		}
-	}
 }
 
 func (p *path) circle(cx, cy, r float64, positive bool) {
@@ -176,49 +208,64 @@ func (p *path) stroke(pts []pt, width float64, round bool) {
 	}
 }
 
-// fill rasterizes the path over its bounding box only, so a hairline does
-// not cost a full-canvas coverage buffer.
-func (c *canvasState) fill(p *path, col color.NRGBA) {
-	if len(p.subs) == 0 || col.A == 0 {
+// fill rasterizes the path that trace draws over its bounding box only, so a
+// hairline does not cost a full-canvas coverage buffer. It calls trace twice:
+// to find the box, then to paint.
+func (c *canvasState) fill(col color.NRGBA, trace func(p *path)) {
+	if col.A == 0 {
 		return
 	}
-	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
-	for _, sub := range p.subs {
-		for _, s := range sub {
-			n := 1
-			if s.kind == segCube {
-				n = 3
-			}
-			for _, q := range s.p[:n] {
-				minX, minY = math.Min(minX, q.x), math.Min(minY, q.y)
-				maxX, maxY = math.Max(maxX, q.x), math.Max(maxY, q.y)
-			}
-		}
+	p := path{minX: math.Inf(1), minY: math.Inf(1), maxX: math.Inf(-1), maxY: math.Inf(-1)}
+	trace(&p)
+	if !p.open {
+		return
 	}
-	box := image.Rect(int(math.Floor(minX)), int(math.Floor(minY)), int(math.Ceil(maxX))+1, int(math.Ceil(maxY))+1).Intersect(c.dst.Bounds())
+	box := image.Rect(int(math.Floor(p.minX)), int(math.Floor(p.minY)), int(math.Ceil(p.maxX))+1, int(math.Ceil(p.maxY))+1).Intersect(c.dst.Bounds())
 	if box.Empty() {
 		return
 	}
-	ox, oy := float64(box.Min.X), float64(box.Min.Y)
-	f := func(q pt) (float32, float32) { return float32(q.x - ox), float32(q.y - oy) }
 	c.z.Reset(box.Dx(), box.Dy())
-	for _, sub := range p.subs {
-		for i, s := range sub {
-			switch {
-			case i == 0:
-				c.z.MoveTo(f(s.p[0]))
-			case s.kind == segLine:
-				c.z.LineTo(f(s.p[0]))
-			default:
-				x1, y1 := f(s.p[0])
-				x2, y2 := f(s.p[1])
-				x3, y3 := f(s.p[2])
-				c.z.CubeTo(x1, y1, x2, y2, x3, y3)
-			}
-		}
-		c.z.ClosePath()
+	p = path{z: &c.z, ox: float64(box.Min.X), oy: float64(box.Min.Y)}
+	trace(&p)
+	c.z.ClosePath()
+	// The rasterizer's own blend does the arithmetic for every pixel of the
+	// box; most of a line's or a word's box is empty.
+	n := box.Dx() * box.Dy()
+	c.mask = image.Alpha{Pix: slices.Grow(c.mask.Pix[:0], n)[:n], Stride: box.Dx(), Rect: c.z.Bounds()}
+	c.z.DrawOp = draw.Src
+	c.z.Draw(&c.mask, c.mask.Rect, image.Opaque, image.Point{})
+	for y := range box.Dy() {
+		blend(c.dst.Pix[c.dst.PixOffset(box.Min.X, box.Min.Y+y):], c.mask.Pix[y*box.Dx():][:box.Dx()], col)
 	}
-	c.z.Draw(c.dst, box, image.NewUniform(col), image.Point{})
+}
+
+// blend paints col over a row of premultiplied RGBA pixels, each covered as
+// much as mask says.
+func blend(dst []uint8, mask []uint8, col color.NRGBA) {
+	r, g, b, a := col.RGBA()
+	for x := 0; x < len(mask); x++ {
+		for x+8 <= len(mask) && binary.LittleEndian.Uint64(mask[x:]) == 0 {
+			x += 8
+		}
+		if x == len(mask) {
+			return
+		}
+		m := uint32(mask[x])
+		if m == 0 {
+			continue
+		}
+		p := dst[4*x : 4*x+4 : 4*x+4]
+		if m == 0xff && a == 0xffff {
+			p[0], p[1], p[2], p[3] = uint8(r>>8), uint8(g>>8), uint8(b>>8), 0xff
+			continue
+		}
+		m *= 0x101
+		k := 0xffff - a*m/0xffff
+		p[0] = uint8((uint32(p[0])*0x101*k + r*m) / 0xffff >> 8)
+		p[1] = uint8((uint32(p[1])*0x101*k + g*m) / 0xffff >> 8)
+		p[2] = uint8((uint32(p[2])*0x101*k + b*m) / 0xffff >> 8)
+		p[3] = uint8((uint32(p[3])*0x101*k + a*m) / 0xffff >> 8)
+	}
 }
 
 func (c *canvasState) color(col base.Color) color.NRGBA {
@@ -283,9 +330,9 @@ func (c *canvasState) mark(m scene.Mark, e scene.Emphasis) {
 		r := sh.Rect
 		x, y, w, h := r.X*s, r.Y*s, r.W*s, r.H*s
 		if m.Fill != base.NoColor {
-			var p path
-			p.roundedRect(x, y, w, h, sh.Radius, s, true)
-			c.fill(&p, c.styled(m.Fill, e))
+			c.fill(c.styled(m.Fill, e), func(p *path) {
+				p.roundedRect(x, y, w, h, sh.Radius, s, true)
+			})
 		}
 		if m.Stroke != nil {
 			// A frame centered on the edge, as SVG strokes are: the rect
@@ -301,20 +348,20 @@ func (c *canvasState) mark(m scene.Mark, e scene.Emphasis) {
 				}
 				return scene.Corners{TL: g(sh.Radius.TL), TR: g(sh.Radius.TR), BR: g(sh.Radius.BR), BL: g(sh.Radius.BL)}
 			}
-			var p path
-			p.roundedRect(x-hw, y-hw, w+sw, h+sw, grow(hw), s, true)
-			if w > sw && h > sw {
-				p.roundedRect(x+hw, y+hw, w-sw, h-sw, grow(-hw), s, false)
-			}
-			c.fill(&p, strokeCol)
+			c.fill(strokeCol, func(p *path) {
+				p.roundedRect(x-hw, y-hw, w+sw, h+sw, grow(hw), s, true)
+				if w > sw && h > sw {
+					p.roundedRect(x+hw, y+hw, w-sw, h-sw, grow(-hw), s, false)
+				}
+			})
 		}
 	case scene.LineShape:
 		if m.Stroke == nil {
 			return
 		}
-		var p path
-		p.stroke([]pt{c.px(sh.X1, sh.Y1), c.px(sh.X2, sh.Y2)}, sw, false)
-		c.fill(&p, strokeCol)
+		c.fill(strokeCol, func(p *path) {
+			p.stroke([]pt{c.px(sh.X1, sh.Y1), c.px(sh.X2, sh.Y2)}, sw, false)
+		})
 	case scene.PolylineShape:
 		if m.Stroke == nil {
 			return
@@ -323,9 +370,9 @@ func (c *canvasState) mark(m scene.Mark, e scene.Emphasis) {
 		for i, q := range sh.Points {
 			pts[i] = c.px(q.X, q.Y)
 		}
-		var p path
-		p.stroke(pts, sw, true)
-		c.fill(&p, strokeCol)
+		c.fill(strokeCol, func(p *path) {
+			p.stroke(pts, sw, true)
+		})
 	case scene.AreaShape:
 		if m.Fill == base.NoColor || len(sh.Points) < 2 {
 			return
@@ -337,52 +384,56 @@ func (c *canvasState) mark(m scene.Mark, e scene.Emphasis) {
 		for k := len(sh.Points) - 1; k >= 0; k-- {
 			pts = append(pts, c.px(sh.Points[k].X, sh.Points[k].Bottom))
 		}
-		var p path
-		p.polygon(pts, true)
-		c.fill(&p, c.styled(m.Fill, e))
+		c.fill(c.styled(m.Fill, e), func(p *path) {
+			p.polygon(pts, true)
+		})
 	case scene.PathShape:
 		if m.Fill != base.NoColor {
 			// The rasterizer clamps the accumulated winding, which is the
 			// nonzero rule; fill closes every subpath.
-			var p path
-			for _, op := range sh.Ops {
-				switch {
-				case op.Verb == scene.MoveTo:
-					p.begin(c.px(op.X, op.Y))
-				case len(p.subs) == 0:
-					// Nothing to extend before the first move.
-				case op.Verb == scene.LineTo:
-					p.line(c.px(op.X, op.Y))
-				case op.Verb == scene.CubicTo:
-					p.cube(c.px(op.X1, op.Y1), c.px(op.X2, op.Y2), c.px(op.X, op.Y))
+			c.fill(c.styled(m.Fill, e), func(p *path) {
+				for _, op := range sh.Ops {
+					switch {
+					case op.Verb == scene.MoveTo:
+						p.begin(c.px(op.X, op.Y))
+					case !p.open:
+						// Nothing to extend before the first move.
+					case op.Verb == scene.LineTo:
+						p.line(c.px(op.X, op.Y))
+					case op.Verb == scene.CubicTo:
+						p.cube(c.px(op.X1, op.Y1), c.px(op.X2, op.Y2), c.px(op.X, op.Y))
+					}
 				}
-			}
-			c.fill(&p, c.styled(m.Fill, e))
+			})
 		}
 		if m.Stroke != nil {
-			var p path
-			for _, sub := range scene.Flatten(sh.Ops) {
-				pts := make([]pt, len(sub))
+			flat := scene.Flatten(sh.Ops)
+			subs := make([][]pt, len(flat))
+			for k, sub := range flat {
+				subs[k] = make([]pt, len(sub))
 				for i, q := range sub {
-					pts[i] = c.px(q.X, q.Y)
+					subs[k][i] = c.px(q.X, q.Y)
 				}
-				p.stroke(pts, sw, true)
 			}
-			c.fill(&p, strokeCol)
+			c.fill(strokeCol, func(p *path) {
+				for _, sub := range subs {
+					p.stroke(sub, sw, true)
+				}
+			})
 		}
 	case scene.CircleShape:
 		cx, cy, r := sh.CX*s, sh.CY*s, sh.R*s
 		if m.Fill != base.NoColor {
-			var p path
-			p.circle(cx, cy, r, true)
-			c.fill(&p, c.styled(m.Fill, e))
+			c.fill(c.styled(m.Fill, e), func(p *path) {
+				p.circle(cx, cy, r, true)
+			})
 		}
 		if m.Stroke != nil {
 			// A ring: the outer edge minus the inner one.
-			var p path
-			p.circle(cx, cy, r+sw/2, true)
-			p.circle(cx, cy, r-sw/2, false)
-			c.fill(&p, strokeCol)
+			c.fill(strokeCol, func(p *path) {
+				p.circle(cx, cy, r+sw/2, true)
+				p.circle(cx, cy, r-sw/2, false)
+			})
 		}
 	case scene.TextShape:
 		col := base.TextPrimary
@@ -417,23 +468,23 @@ func (c *canvasState) text(x, y float64, s string, size float64, w base.Weight, 
 	place := func(lx, ly float64) pt {
 		return pt{(x + lx*cos - ly*sin) * c.scale, (y + lx*sin + ly*cos) * c.scale}
 	}
-	var p path
-	for _, g := range run.glyphs {
-		for _, sub := range g.outline {
-			for i, sg := range sub {
-				q := func(k int) pt { return place(dx+g.pen+sg.p[k].x*size, dy+sg.p[k].y*size) }
-				switch {
-				case i == 0:
-					p.begin(q(0))
-				case sg.kind == segLine:
-					p.line(q(0))
-				default:
-					p.cube(q(0), q(1), q(2))
+	c.fill(col, func(p *path) {
+		for _, g := range run.glyphs {
+			for _, sub := range g.outline {
+				for i, sg := range sub {
+					q := func(k int) pt { return place(dx+g.pen+sg.p[k].x*size, dy+sg.p[k].y*size) }
+					switch {
+					case i == 0:
+						p.begin(q(0))
+					case sg.kind == segLine:
+						p.line(q(0))
+					default:
+						p.cube(q(0), q(1), q(2))
+					}
 				}
 			}
 		}
-	}
-	c.fill(&p, col)
+	})
 }
 
 // tipRow is one tooltip line: an optional series key, a strong part and a
@@ -497,20 +548,20 @@ func (c *canvasState) tooltip(hit *scene.Hit, hidden []string, at pt, w, h float
 	x, y = math.Max(0, x), math.Max(0, y)
 
 	s := c.scale
-	var box path
-	box.roundedRect(x*s, y*s, bw*s, bh*s, scene.AllCorners(tipRadius), s, true)
-	c.fill(&box, c.color(base.Surface))
-	var border path
-	border.roundedRect(x*s, y*s, bw*s, bh*s, scene.AllCorners(tipRadius), s, true)
-	border.roundedRect((x+1)*s, (y+1)*s, (bw-2)*s, (bh-2)*s, scene.AllCorners(tipRadius-1), s, false)
-	c.fill(&border, c.color(base.Border))
+	c.fill(c.color(base.Surface), func(p *path) {
+		p.roundedRect(x*s, y*s, bw*s, bh*s, scene.AllCorners(tipRadius), s, true)
+	})
+	c.fill(c.color(base.Border), func(p *path) {
+		p.roundedRect(x*s, y*s, bw*s, bh*s, scene.AllCorners(tipRadius), s, true)
+		p.roundedRect((x+1)*s, (y+1)*s, (bw-2)*s, (bh-2)*s, scene.AllCorners(tipRadius-1), s, false)
+	})
 	for k, r := range rows {
 		mid := y + tipPad + (float64(k)+0.5)*tipLine
 		left := x + tipPad
 		if r.key != base.NoColor {
-			var key path
-			key.roundedRect(left*s, (mid-tipKeyH/2)*s, tipKeyW*s, tipKeyH*s, scene.AllCorners(tipKeyH/2), s, true)
-			c.fill(&key, c.color(r.key))
+			c.fill(c.color(r.key), func(p *path) {
+				p.roundedRect(left*s, (mid-tipKeyH/2)*s, tipKeyW*s, tipKeyH*s, scene.AllCorners(tipKeyH/2), s, true)
+			})
 		}
 		if r.strong != "" {
 			c.text(left+lay[k].strongX, mid, r.strong, tipSize, base.Semibold, scene.Start, scene.Center, 0, c.color(base.TextPrimary))

@@ -1,7 +1,11 @@
 package raster
 
 import (
+	"image"
 	"image/color"
+	"image/draw"
+	"runtime"
+	"slices"
 	"testing"
 
 	"golang.org/x/image/font/gofont/gobold"
@@ -85,5 +89,56 @@ func TestFontsMeasureWhatTheyDraw(t *testing.T) {
 	}
 	if f.capHeight == base.CapHeight || f.capHeight <= 0.5 || f.capHeight >= 1 {
 		t.Fatalf("cap height %v did not come from the face", f.capHeight)
+	}
+}
+
+// TestBlendMatchesSourceOver: the painter mixes pixels itself, so every
+// coverage of every kind of color must come out as the standard library's
+// source-over does, within the one step the two round apart, and pixels the
+// shape does not touch must stay as they were.
+func TestBlendMatchesSourceOver(t *testing.T) {
+	mask := image.NewAlpha(image.Rect(0, 0, 300, 1))
+	for i := range 256 {
+		mask.Pix[20+i] = uint8(i)
+	}
+	for _, col := range []color.NRGBA{{200, 30, 90, 255}, {200, 30, 90, 120}, {255, 255, 255, 1}, {0, 0, 0, 255}} {
+		for _, under := range []color.RGBA{{0, 0, 0, 0}, {255, 255, 255, 255}, {40, 90, 10, 128}} {
+			want, got := image.NewRGBA(mask.Rect), image.NewRGBA(mask.Rect)
+			draw.Draw(want, want.Rect, image.NewUniform(under), image.Point{}, draw.Src)
+			copy(got.Pix, want.Pix)
+			before := slices.Clone(got.Pix)
+			draw.DrawMask(want, want.Rect, image.NewUniform(col), image.Point{}, mask, image.Point{}, draw.Over)
+			blend(got.Pix, mask.Pix, col)
+			for i := range got.Pix {
+				if d := int(got.Pix[i]) - int(want.Pix[i]); d < -1 || d > 1 {
+					t.Fatalf("%v over %v at coverage %d: channel %d is %d, want %d", col, under, mask.Pix[i/4], i%4, got.Pix[i], want.Pix[i])
+				}
+				if mask.Pix[i/4] == 0 && got.Pix[i] != before[i] {
+					t.Fatalf("an uncovered pixel changed")
+				}
+			}
+		}
+	}
+}
+
+// TestALongLineIsPaintedWithoutStoringItsOutline: a smooth stream of 100,000
+// points once held two gigabytes of outline while one PNG was drawn, enough to
+// kill a small server. Every point draws a join, so a stored outline is
+// hundreds of bytes a point.
+func TestALongLineIsPaintedWithoutStoringItsOutline(t *testing.T) {
+	pts := make([]scene.Point, 100000)
+	for i := range pts {
+		pts[i] = scene.Point{X: float64(i) / 1000, Y: 50 + float64(i%7)}
+	}
+	sc := &scene.Scene{Width: 100, Height: 100, Marks: []scene.Mark{{
+		Shape:  scene.PolylineShape{Points: pts},
+		Stroke: &scene.Stroke{Color: base.Series(0), Width: 2},
+	}}}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	Paint(sc, NewFonts(nil, nil, nil), -1, Pointer{}, nil, 100, 100, 1, false)
+	runtime.ReadMemStats(&after)
+	if mb := float64(after.TotalAlloc-before.TotalAlloc) / 1e6; mb > 10 {
+		t.Fatalf("painting allocated %.0f MB", mb)
 	}
 }

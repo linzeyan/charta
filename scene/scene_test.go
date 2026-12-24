@@ -1,8 +1,10 @@
 package scene
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/linzeyan/charta/base"
 )
@@ -191,5 +193,87 @@ func TestDumpWritesSeriesKindAndRows(t *testing.T) {
 	want := `"series":"A","hit":{"key":"x0","kind":"crosshair","label":"Jan","value":"","rows":[{"color":"series-1","name":"A","value":"3"},{"name":"median","value":"2"}]}`
 	if d := s.Dump(); !strings.Contains(d, want) {
 		t.Fatalf("dump lacks %s:\n%s", want, d)
+	}
+}
+
+// TestDimmingFollowsHowManySeriesThePlotHas tries every scene of up to four
+// marks from two series, no series and legend entries: marks dim only when
+// the plot itself, legend aside, shows more than one series.
+func TestDimmingFollowsHowManySeriesThePlotHas(t *testing.T) {
+	kinds := []Mark{withSeries(bar(0, "a"), "A"), withSeries(bar(0, "b"), "B"), bar(0, "n"), legendMark(0, "A"), legendMark(0, "B")}
+	for n := 1; n <= 4; n++ {
+		total := 1
+		for range n {
+			total *= len(kinds)
+		}
+		for code := range total {
+			var marks []Mark
+			series := map[string]bool{}
+			for k := code; len(marks) < n; k /= len(kinds) {
+				m := kinds[k%len(kinds)]
+				marks = append(marks, m)
+				if m.Hit.Kind != HitLegend && m.Series != "" {
+					series[m.Series] = true
+				}
+			}
+			s := sc(marks...)
+			for h := range marks {
+				for i, m := range marks {
+					if i == h || m.Hit.Kind == HitLegend {
+						continue
+					}
+					want := Normal
+					if f := marks[h].Series; f != "" && m.Series != "" && f != m.Series && len(series) > 1 {
+						want = Dim
+					}
+					if got := s.Emphasis(i, h, nil); got != want {
+						t.Fatalf("scene %d of %d marks, %d under pointer %d: %v, want %v", code, n, i, h, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// fb20261225b: with the pointer over a chart of 10,000 marks in several
+// series, every frame took a third of a second, because each mark counted the
+// series of all the others. The limit is hundreds of times what it takes now.
+func TestRegression_fb20261225b_HoveringABigChartStaysFast(t *testing.T) {
+	var marks []Mark
+	for i := range 40000 {
+		marks = append(marks, withSeries(bar(0, "k"), fmt.Sprint("S", i/10000)))
+	}
+	s := sc(marks...)
+	start := time.Now()
+	for i := range marks {
+		s.Emphasis(i, 5, nil)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("one frame took %v", d)
+	}
+}
+
+// TestABowedPathIsHitWhereItIsDrawn: the box that rules paths out before they
+// are flattened must not cut off a curve's belly, a stroke's edge beyond
+// its ends.
+func TestABowedPathIsHitWhereItIsDrawn(t *testing.T) {
+	bow := []PathOp{Move(20, 50), Cubic(20, 10, 80, 10, 80, 50)}
+	line := sc(Mark{Shape: PathShape{Ops: bow}, Stroke: &Stroke{Color: base.Series(0), Width: 12}, Hit: &Hit{Key: "l", Label: "l"}})
+	fill := sc(Mark{Shape: PathShape{Ops: bow}, Fill: base.Series(0), Hit: &Hit{Key: "f", Label: "f"}})
+	subs := Flatten(bow)
+	for y := 0.0; y <= 60; y += 0.5 {
+		for x := 0.0; x <= 100; x += 0.5 {
+			near := false
+			for k := 1; k < len(subs[0]); k++ {
+				a, b := subs[0][k-1], subs[0][k]
+				near = near || segmentDistance(x, y, a.X, a.Y, b.X, b.Y) <= 6
+			}
+			if _, ok := line.HitTest(x, y, nil); ok != near {
+				t.Fatalf("stroke at (%v, %v): hit %v, want %v", x, y, ok, near)
+			}
+			if _, ok := fill.HitTest(x, y, nil); ok != (winding(subs, x, y) != 0) {
+				t.Fatalf("fill at (%v, %v): hit %v", x, y, ok)
+			}
+		}
 	}
 }

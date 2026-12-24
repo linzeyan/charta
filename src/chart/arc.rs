@@ -115,9 +115,8 @@ fn arcs(
         }
         marks.push(m);
     }
-    let strength = g.strength();
+    let (strength, links) = (g.strength(), g.links());
     for (i, name) in g.names.iter().enumerate() {
-        let links = g.edges.iter().filter(|e| e.0 == i || e.1 == i).count();
         let mut m = Mark::new(Shape::Circle {
             cx: x(i),
             cy: base,
@@ -134,7 +133,7 @@ fn arcs(
             .rows(vec![TipRow {
                 color: None,
                 name: "links".into(),
-                value: links.to_string(),
+                value: links[i].to_string(),
             }])
             .area(Rect {
                 x: x(i) - MIN_TARGET / 2.0,

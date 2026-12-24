@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::frame::{self, Key, halo_label, halo_rect};
 use super::graph::{Graph, Link, graph, quad};
 use super::map::{Fit, check_lon_lat, land, map_chart, regions};
@@ -121,9 +123,10 @@ struct Routes {
 }
 
 fn routes(places: &[Location], links: &[Link], directed: bool) -> Result<Routes, Error> {
-    for (i, p) in places.iter().enumerate() {
+    let mut index = HashMap::with_capacity(places.len());
+    for p in places {
         check_lon_lat(&format!("{:?}", p.name), p.lon, p.lat)?;
-        if places[..i].iter().any(|o| o.name == p.name) {
+        if index.insert(p.name.as_str(), p).is_some() {
             return Err(Error::InvalidData(format!(
                 "place {:?} is listed twice",
                 p.name
@@ -133,13 +136,13 @@ fn routes(places: &[Location], links: &[Link], directed: bool) -> Result<Routes,
     let mut g = graph(links, directed)?;
     let mut at = Vec::with_capacity(places.len());
     for name in &g.names {
-        let p = places.iter().find(|p| p.name == *name).ok_or_else(|| {
+        let p = index.remove(name.as_str()).ok_or_else(|| {
             Error::InvalidData(format!("a link names {name:?}, which is not a place"))
         })?;
         at.push((p.lon, p.lat));
     }
     for p in places {
-        if !g.names.contains(&p.name) {
+        if index.contains_key(p.name.as_str()) {
             g.names.push(p.name.clone());
             at.push((p.lon, p.lat));
         }
@@ -156,8 +159,8 @@ fn draw_places(
     width: f64,
 ) {
     let series = |i: usize| r.g.colored().then(|| r.g.names[i].clone());
+    let links = r.g.links();
     for (i, name) in r.g.names.iter().enumerate() {
-        let links = r.g.edges.iter().filter(|e| e.0 == i || e.1 == i).count();
         let (cx, cy) = xy[i];
         let mut m = Mark::new(Shape::Circle {
             cx,
@@ -171,7 +174,7 @@ fn draw_places(
                 .rows(vec![TipRow {
                     color: None,
                     name: "links".into(),
-                    value: links.to_string(),
+                    value: links[i].to_string(),
                 }])
                 .area(Rect {
                     x: cx - MIN_TARGET / 2.0,
@@ -193,8 +196,7 @@ fn draw_places(
     // sides hit a placed label, another dot or the chart edge. A dropped
     // name is still in the dot's tooltip.
     let mut order: Vec<usize> = (0..r.g.names.len()).collect();
-    let degree = |i: usize| r.g.edges.iter().filter(|e| e.0 == i || e.1 == i).count();
-    order.sort_by_key(|&i| std::cmp::Reverse(degree(i)));
+    order.sort_by_key(|&i| std::cmp::Reverse(links[i]));
     let dots: Vec<Rect> = xy
         .iter()
         .map(|&(cx, cy)| Rect {

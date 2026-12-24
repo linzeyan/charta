@@ -2,6 +2,8 @@
 //! named nodes. Nodes are not listed separately; they appear in the order
 //! links first mention them, so the same data always lays out the same way.
 
+use std::collections::{HashMap, HashSet};
+
 use super::MAX_SERIES;
 use crate::error::Error;
 use crate::scene::PathOp;
@@ -62,6 +64,16 @@ impl Graph {
         }
         s
     }
+
+    /// How many links touch each node.
+    pub fn links(&self) -> Vec<usize> {
+        let mut n = vec![0; self.names.len()];
+        for &(a, b, _) in &self.edges {
+            n[a] += 1;
+            n[b] += 1;
+        }
+        n
+    }
 }
 
 /// Values must be positive and finite (a zero link is no link), no node
@@ -69,13 +81,14 @@ impl Graph {
 /// the chart ignores direction, since the two would draw over each other.
 pub(crate) fn graph(links: &[Link], directed: bool) -> Result<Graph, Error> {
     let mut names: Vec<String> = Vec::new();
-    let index = |n: &str, names: &mut Vec<String>| match names.iter().position(|m| m == n) {
-        Some(i) => i,
-        None => {
-            names.push(n.to_string());
+    let mut at = HashMap::new();
+    let mut index = |n| {
+        *at.entry(n).or_insert_with(|| {
+            names.push(String::from(n));
             names.len() - 1
-        }
+        })
     };
+    let mut seen = HashSet::with_capacity(links.len());
     let mut edges = Vec::with_capacity(links.len());
     for l in links {
         if !(l.value.is_finite() && l.value > 0.0) {
@@ -90,11 +103,8 @@ pub(crate) fn graph(links: &[Link], directed: bool) -> Result<Graph, Error> {
                 l.source, l.target
             )));
         }
-        let (a, b) = (index(&l.source, &mut names), index(&l.target, &mut names));
-        if edges
-            .iter()
-            .any(|&(s, t, _)| (s, t) == (a, b) || (!directed && (s, t) == (b, a)))
-        {
+        let (a, b) = (index(l.source.as_str()), index(l.target.as_str()));
+        if !seen.insert((a, b)) || (!directed && seen.contains(&(b, a))) {
             return Err(Error::InvalidData(format!(
                 "link {:?} → {:?} is given twice",
                 l.source, l.target
@@ -228,5 +238,21 @@ mod tests {
         nine.push(Link::new("hub", "n8", 1.0));
         let g = graph(&nine, false).unwrap();
         assert!(!g.colored() && g.color(8) == 0 && g.legend().is_empty());
+    }
+
+    // fb20261225c: an arc diagram of 100,000 links took about ten seconds,
+    // because every link was checked against all the ones before it. The limit
+    // is far above what it takes now, even unoptimized.
+    #[test]
+    fn regression_fb20261225c_many_links_are_read_quickly() {
+        let l: Vec<Link> = (0..100_000)
+            .map(|i| Link::new(format!("n{i}"), format!("n{}", i + 1), 1.0))
+            .collect();
+        let start = std::time::Instant::now();
+        let g = graph(&l, false).unwrap();
+        let n = g.links();
+        let took = start.elapsed();
+        assert!(took.as_secs() < 5, "reading the links took {took:?}");
+        assert_eq!((n.len(), n[0], n[1], n[100_000]), (100_001, 1, 2, 1));
     }
 }

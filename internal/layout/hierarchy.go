@@ -497,7 +497,7 @@ func Pack(t *Tree, w, h, padding float64) []Circle {
 			if len(kids) == 0 {
 				continue
 			}
-			r := pad * k
+			r := float64(pad * k)
 			sib := make([]Circle, len(kids))
 			for j, kid := range kids {
 				sib[j] = c[kid]

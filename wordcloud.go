@@ -54,8 +54,9 @@ type placedWord struct {
 }
 
 // placeWords places the words in order with the largest at top px, each at
-// the first free spot on the spiral; the words that found none are counted.
-func placeWords(words []Word, order []int, top float64, plot scene.Rect, m base.TextMeasure) ([]placedWord, int) {
+// the first free spot on the spiral; the words that found none are counted,
+// and once there are most of them it gives up.
+func placeWords(words []Word, order []int, top float64, plot scene.Rect, m base.TextMeasure, most int) ([]placedWord, int) {
 	cx, cy := plot.X+plot.W/2, plot.Y+plot.H/2
 	heaviest := 0.0
 	for _, w := range words {
@@ -77,6 +78,8 @@ func placeWords(words []Word, order []int, top float64, plot scene.Rect, m base.
 		// root.
 		size := math.Max(float64(top*math.Sqrt(w.Weight/heaviest)), wordMinFont)
 		bw, bh := m.Width(w.Text, size, base.Semibold)+2*wordPad, size+2*wordPad
+		// The word that blocked the last spot usually blocks the next one too.
+		blocker := 0
 		fits := func(sx, sy int64) (scene.Rect, bool) {
 			r := scene.Rect{
 				X: cx + float64(float64(sx)*dx) - bw/2,
@@ -88,8 +91,12 @@ func placeWords(words []Word, order []int, top float64, plot scene.Rect, m base.
 			if !inside {
 				return r, false
 			}
-			for _, p := range placed {
-				if overlaps(p.box, r) {
+			if blocker < len(placed) && overlaps(placed[blocker].box, r) {
+				return r, false
+			}
+			for k := range placed {
+				if overlaps(placed[k].box, r) {
+					blocker = k
 					return r, false
 				}
 			}
@@ -113,6 +120,9 @@ func placeWords(words []Word, order []int, top float64, plot scene.Rect, m base.
 		} else {
 			// Smaller words come later and may still fit.
 			dropped++
+			if dropped == most {
+				break
+			}
 		}
 	}
 	return placed, dropped
@@ -153,10 +163,10 @@ func (c WordCloudChart) Scene(width, height float64, m base.TextMeasure) (*scene
 	// wins, the larger on a tie; what still does not fit is left to the count
 	// in the accessible name.
 	largest := maxFont
-	placed, dropped := placeWords(c.Words, order, largest, plot, m)
+	placed, dropped := placeWords(c.Words, order, largest, plot, m, len(c.Words)+1)
 	for dropped > 0 && largest > wordMinFont {
 		largest *= wordShrink
-		if p, d := placeWords(c.Words, order, largest, plot, m); d < dropped {
+		if p, d := placeWords(c.Words, order, largest, plot, m, dropped); d < dropped {
 			placed, dropped = p, d
 		}
 	}

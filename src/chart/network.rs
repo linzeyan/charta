@@ -66,7 +66,7 @@ fn network(
 
     let edges: Vec<(usize, usize)> = g.edges.iter().map(|e| (e.0, e.1)).collect();
     let p = force(n, &edges);
-    let strength = g.strength();
+    let (strength, links) = (g.strength(), g.links());
     let max_s = strength.iter().copied().fold(0.0, f64::max);
     let radius: Vec<f64> = strength
         .iter()
@@ -93,7 +93,7 @@ fn network(
         f64::INFINITY,
         f64::NEG_INFINITY,
     );
-    for &(x, y) in &p {
+    for &(x, y) in p.iter() {
         x0 = x0.min(x);
         x1 = x1.max(x);
         y0 = y0.min(y);
@@ -135,7 +135,6 @@ fn network(
         marks.push(m);
     }
     for (i, name) in g.names.iter().enumerate() {
-        let links = edges.iter().filter(|e| e.0 == i || e.1 == i).count();
         let mut m = Mark::new(Shape::Circle {
             cx: pos[i].0,
             cy: pos[i].1,
@@ -152,7 +151,7 @@ fn network(
             .rows(vec![TipRow {
                 color: None,
                 name: "links".into(),
-                value: links.to_string(),
+                value: links[i].to_string(),
             }]),
         );
         if let Some(s) = series(i) {
