@@ -267,7 +267,7 @@ const page = `<!doctype html>
 <main class="wrap">{{body}}</main>
 <footer class="wrap">
   <p>Rendered by {{built}}; the Rust crate renders the same bytes, which CI checks. Zooming runs the Rust layout engine as WebAssembly through <code>zoom.js</code>.</p>
-  <p><a href="https://github.com/linzeyan/charta">github.com/linzeyan/charta</a> · Apache-2.0</p>
+  <p><a href="https://github.com/linzeyan/charta">github.com/linzeyan/charta</a> · Apache-2.0 · <a href="https://linzeyan.github.io/support/">Sponsor</a></p>
 </footer>
 <script>
   const buttons = document.querySelectorAll(".theme button");
