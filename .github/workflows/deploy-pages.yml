@@ -5,6 +5,13 @@ name: deploy-pages
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "**/README.md"
+      - "LICENSE"
+      - ".gitignore"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
