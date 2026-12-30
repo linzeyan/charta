@@ -39,14 +39,14 @@ jobs:
       - uses: actions/checkout@v7
       - id: pin
         run: echo "v=$(sed -n 's/^LINT_RUST *:= *//p' Makefile)" >>"$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.pin.outputs.v }}
           components: rustfmt, clippy
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # go vet type-checks Gio and Fyne, which need their C headers.
@@ -59,13 +59,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           install_args: rust
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo scripts/linux-deps.sh
@@ -88,17 +88,17 @@ jobs:
       - id: pin
         shell: bash
         run: echo "v=$(sed -n 's/^LINT_RUST *:= *//p' Makefile)" >>"$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.pin.outputs.v }}
           components: clippy
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           install_args: rust
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo +${{ steps.pin.outputs.v }} clippy --workspace --all-targets --all-features -- -D warnings
@@ -119,12 +119,12 @@ jobs:
       - uses: actions/checkout@v7
       # Rust with the wasm target, wasm-bindgen (pinned in mise.toml to the crate's version)
       # and wasm-opt. Chrome and python3 come with the runner image.
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
       # The fixtures are rendered by the Go port.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # site checks the Pages gallery's zoom specs against the wasm build.
